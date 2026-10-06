@@ -85,7 +85,7 @@ func ringIcon(progress: Double, mode: MenuMode) -> NSImage {
     return image
 }
 
-/// Иконка приложения: оранжевый скруглённый квадрат, белое кольцо отсчёта и фигурка внутри. Пишет набор PNG для iconutil.
+/// Иконка приложения: зелёный скруглённый квадрат с белой идущей фигуркой. Пишет набор PNG для iconutil.
 func renderAppIcon(into directory: String) {
     try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
 
@@ -100,42 +100,18 @@ func renderAppIcon(into directory: String) {
         let body = NSRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
         let shape = NSBezierPath(roundedRect: body, xRadius: s * 0.225, yRadius: s * 0.225)
 
-        // Тело иконки с мягкой тенью, как у системных.
+        // Минимализм (выбор пользователя): ровный зелёный, одна белая идущая фигурка, мягкая тень как у системных иконок.
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
-        shadow.shadowColor = NSColor(calibratedWhite: 0, alpha: 0.28)
-        shadow.shadowBlurRadius = s * 0.025
-        shadow.shadowOffset = NSSize(width: 0, height: -s * 0.012)
+        shadow.shadowColor = NSColor(calibratedWhite: 0, alpha: 0.22)
+        shadow.shadowBlurRadius = s * 0.02
+        shadow.shadowOffset = NSSize(width: 0, height: -s * 0.01)
         shadow.set()
-        NSColor(calibratedRed: 0.90, green: 0.30, blue: 0.14, alpha: 1).setFill()
+        NSColor(calibratedRed: 0.13, green: 0.62, blue: 0.42, alpha: 1).setFill()
         shape.fill()
         NSGraphicsContext.restoreGraphicsState()
 
-        NSGradient(starting: NSColor(calibratedRed: 1.0, green: 0.66, blue: 0.32, alpha: 1),
-                   ending: NSColor(calibratedRed: 0.88, green: 0.27, blue: 0.13, alpha: 1))?.draw(in: shape, angle: -90)
-        NSGraphicsContext.saveGraphicsState()
-        shape.addClip()  // блик в верхней половине
-        NSGradient(starting: NSColor(calibratedWhite: 1, alpha: 0.20), ending: NSColor(calibratedWhite: 1, alpha: 0))?
-            .draw(in: NSRect(x: body.minX, y: body.midY, width: body.width, height: body.height / 2), angle: -90)
-        NSGraphicsContext.restoreGraphicsState()
-
-        // Кольцо отсчёта, как в строке меню: оно и есть суть приложения (сколько просидели до перерыва).
-        let center = NSPoint(x: s / 2, y: s / 2)
-        let radius = s * 0.285
-        let width = s * 0.07
-        let track = NSBezierPath()
-        track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
-        track.lineWidth = width
-        NSColor(calibratedWhite: 1, alpha: 0.28).setStroke()
-        track.stroke()
-        let arc = NSBezierPath()
-        arc.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: 90 - 360 * 0.72, clockwise: true)
-        arc.lineWidth = width
-        arc.lineCapStyle = .round
-        NSColor.white.setStroke()
-        arc.stroke()
-
-        if let figure = symbolImage("figure.walk", pointSize: s * 0.30, color: .white, weight: .semibold) {
+        if let figure = symbolImage("figure.walk", pointSize: s * 0.46, color: .white, weight: .semibold) {
             let f = figure.size
             figure.draw(in: NSRect(x: (s - f.width) / 2, y: (s - f.height) / 2, width: f.width, height: f.height))
         }
