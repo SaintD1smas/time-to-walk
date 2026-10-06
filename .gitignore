@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+.pytest_cache/
+# --debug сохраняет кадры с камеры сюда; не коммитить
+.debug_frames/
