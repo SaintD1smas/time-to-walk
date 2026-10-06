@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import subprocess
@@ -16,6 +17,8 @@ STEP_AWAY = SimpleNamespace(INPUT_ACTIVITY_GRACE_SECONDS=5.0, CHECK_INTERVAL_SEC
 class FakeMonitor:
     def __init__(self, face=True, settled=True, error=None):
         self.face_present = face
+        self.latest_frame, self.last_boxes, self.checks = None, [], 0  # последний кадр, где в нём лица (в пикселях) и сколько было проверок
+        self.face_share = 0.0  # доля кадра, которую занимает лицо (по ней считается расстояние); 0: неизвестно
         self.seen_override = None  # None: последняя проверка камеры совпадает со сглаженным вердиктом
         self.vote = SimpleNamespace(settled=settled)
         self.error = error
@@ -45,6 +48,9 @@ class FakeConsole:
 
     def event(self, text):
         self.events.append(text)
+
+    def frame(self, payload):
+        self.frames = getattr(self, "frames", []) + [payload]
 
     def status(self, text, state=None):
         self.statuses.append(text)
@@ -78,7 +84,7 @@ class FakeCard:
         return [call["op"] for call in self.calls]
 
 
-def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None):
+def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None, near=None, screen_off=None):
     """Приложение с подменёнными камерой, вводом, микрофоном, уведомлениями и карточкой."""
     args = sr.parse_args(["--limit", "1", "--break-min", "1", "--remind-every", "1", "--after-call", "0.5", *argv])
     monitors = list(monitors if monitors is not None else [FakeMonitor()])
@@ -97,6 +103,9 @@ def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None
         console=FakeConsole(),
         card=card,
         commands=commands,
+        near=near if near is not None else FakeCard(),
+        encode=lambda frame: (b"JPEGDATA", 640, 480),
+        screen_off=screen_off or (lambda: False),
     )
     return Reminder(args, STEP_AWAY, env), made, shown
 
@@ -1068,6 +1077,278 @@ def test_preview_does_not_disturb_a_real_reminder():
     app.handle_command("preview", now=70)
     drive(app, 70, 80)
     assert card.is_open and all("перегляд" not in call["body"] for call in card.shows()[before:])
+
+
+# ---- предупреждение «вы слишком близко к экрану»
+
+def close_app(**kw):
+    near, card = FakeCard(), FakeCard()
+    monitor = FakeMonitor()
+    monitor.face_share = sr.share_for_distance(kw.pop("cm", 35))
+    app, _, _ = make_app("--limit", "999", *kw.pop("argv", []), monitors=[monitor], card=card, near=near)
+    return app, monitor, near, card
+
+
+def test_leaning_in_for_ten_seconds_shows_a_gentle_warning_once():
+    app, _, near, _ = close_app()
+    drive(app, 0, 8)
+    assert near.shows() == []                                  # меньше 10 секунд: мало ли, наклонились на миг
+    drive(app, 8, 15)
+    assert len(near.shows()) == 1
+    shown = near.shows()[0]
+    assert shown["mode"] == "near" and "близько" in shown["title"].lower() and "см" in shown["body"] + shown["status"]
+    drive(app, 40, 300)
+    assert len(near.shows()) == 1                              # не повторяет каждую секунду
+
+
+def test_the_warning_repeats_only_after_five_minutes():
+    app, _, near, _ = close_app()
+    drive(app, 0, 300)
+    assert len(near.shows()) == 1                              # первое на 10-й секунде
+    drive(app, 300, 320)
+    assert len(near.shows()) == 2                              # второе через пять минут после первого
+
+
+def test_sitting_at_a_normal_distance_never_warns():
+    app, _, near, _ = close_app(cm=70)
+    drive(app, 0, 200)
+    assert near.shows() == []
+
+
+def test_moving_back_resets_the_ten_seconds():
+    app, monitor, near, _ = close_app()
+    drive(app, 0, 6)
+    monitor.face_share = sr.share_for_distance(70)
+    drive(app, 6, 16)
+    monitor.face_share = sr.share_for_distance(35)
+    drive(app, 16, 24)                                         # от нового приближения прошло лишь 8 секунд
+    assert near.shows() == []
+    drive(app, 24, 32)
+    assert len(near.shows()) == 1
+
+
+def test_a_lost_face_at_very_close_range_does_not_forget_the_lean():
+    app, monitor, near, _ = close_app(cm=30)
+    drive(app, 0, 5)
+    monitor.face_present = False                               # слишком близко, лицо частично вышло из кадра
+    monitor.face_share = 0.0
+    drive(app, 5, 9)
+    monitor.face_present = True
+    monitor.face_share = sr.share_for_distance(30)
+    drive(app, 9, 25)
+    assert len(near.shows()) == 1
+
+
+def test_the_warning_can_be_switched_off_and_the_threshold_changed_live():
+    app, _, near, _ = close_app(argv=["--no-close-warn"])
+    drive(app, 0, 100)
+    assert near.shows() == []
+    app.handle_command("set close_warn 1", now=100)
+    drive(app, 100, 140)
+    assert len(near.shows()) == 1
+    app.handle_command("set close_cm 20", now=140)             # теперь 35 см уже далеко
+    drive(app, 140, 900)
+    assert len(near.shows()) == 1
+
+
+def test_no_warning_while_the_stand_up_card_or_a_call_is_on():
+    app, monitor, near, card = close_app(argv=["--limit", "1"])
+    monitor.face_share = sr.share_for_distance(70)
+    drive(app, 0, 70)                                          # лимит 1 минута: висит карточка «пора пройтись»
+    assert card.is_open
+    monitor.face_share = sr.share_for_distance(35)
+    drive(app, 70, 140)
+    assert card.is_open and near.shows() == []
+    quiet_app, monitor, quiet_near, _ = close_app()
+    quiet_app.mic_fn = lambda: True
+    drive(quiet_app, 0, 100)
+    assert quiet_near.shows() == []
+
+
+def test_calibration_measures_the_usual_seat_for_ten_seconds_and_sets_the_warning_threshold():
+    app, monitor, near, _ = close_app(cm=80)
+    drive(app, 0, 5)
+    app.handle_command("calibrate", now=5)
+    assert app.state(5)["calibration"]["status"] == "running"
+    drive(app, 5, 12)
+    assert app.state(12)["calibration"]["status"] == "running" and app.state(12)["calibration"]["left"] > 0
+    drive(app, 12, 17)
+    result = app.state(17)["calibration"]
+    assert result["status"] == "done" and result["normal_cm"] == pytest.approx(80, abs=2)
+    assert result["close_cm"] == 60                            # три четверти от привычной, шаг 5 см
+    assert app.args.close_cm == 60
+    monitor.face_share = sr.share_for_distance(50)             # наклон заметно ближе привычного
+    drive(app, 17, 60)
+    assert len(near.shows()) == 1
+
+
+def test_calibration_fails_politely_if_the_face_is_not_seen():
+    app, monitor, near, _ = close_app()
+    monitor.face_present, monitor.face_share = False, 0.0
+    before = app.args.close_cm
+    app.handle_command("calibrate", now=0)
+    drive(app, 0, 15)
+    assert app.state(15)["calibration"]["status"] == "failed"
+    assert app.args.close_cm == before
+
+
+# ---- «что бачить камера»: живой кадр с рамками для окна в приложении
+
+def camera_app():
+    monitor = FakeMonitor()
+    monitor.face_share = sr.share_for_distance(80)
+    monitor.latest_frame, monitor.last_boxes, monitor.checks = object(), [(200, 100, 160, 200)], 1
+    app, _, _ = make_app(monitors=[monitor])
+    return app, monitor
+
+
+def test_camera_frames_flow_only_while_the_window_asks_for_them():
+    app, monitor = camera_app()
+    drive(app, 0, 5)
+    assert getattr(app.console, "frames", []) == []            # окно закрыто: кадры никуда не шлются
+    app.handle_command("camview on", now=5)
+    drive(app, 5, 8)
+    frames = app.console.frames
+    assert len(frames) == 1                                    # проверка камеры одна: один кадр, а не по кадру в секунду
+    frame = frames[0]
+    assert base64.b64decode(frame["jpeg"]) == b"JPEGDATA"
+    assert frame["width"] == 640 and frame["height"] == 480
+    assert frame["boxes"] == [[200 / 640, 100 / 480, 160 / 640, 200 / 480]]
+    assert frame["seen"] is True and frame["distance_cm"] == pytest.approx(80, abs=2)
+    assert frame["desk_cm"] == app.args.desk_cm and frame["close_cm"] == app.args.close_cm
+    monitor.checks = 2                                         # камера сделала новую проверку: приходит новый кадр
+    drive(app, 8, 10)
+    assert len(app.console.frames) == 2
+    app.handle_command("camview off", now=10)
+    monitor.checks = 3
+    drive(app, 10, 14)
+    assert len(app.console.frames) == 2
+
+
+def test_no_frame_is_sent_when_the_camera_has_not_produced_one():
+    app, monitor = camera_app()
+    monitor.latest_frame = None
+    app.handle_command("camview on", now=0)
+    drive(app, 0, 5)
+    assert getattr(app.console, "frames", []) == []
+
+
+def test_the_loop_and_the_camera_speed_up_only_while_the_camera_window_is_open():
+    app, monitor = camera_app()
+    drive(app, 0, 2)                                           # монитор создаётся на первом шаге
+    calls = []
+    monitor.set_fast = calls.append
+    assert app.loop_seconds() == sr.LOOP_SECONDS
+    app.handle_command("camview on", now=0)
+    assert app.loop_seconds() < sr.LOOP_SECONDS and calls == [True]
+    app.handle_command("camview off", now=1)
+    assert app.loop_seconds() == sr.LOOP_SECONDS and calls == [True, False]
+
+
+def test_fast_checks_do_not_change_how_fast_the_presence_vote_moves():
+    now = [0.0]
+
+    class Vote:
+        def __init__(self):
+            self.recorded = []
+
+        def record(self, present):
+            self.recorded.append(present)
+
+    vote = sr._throttled_vote(Vote, 3.0, clock=lambda: now[0])
+    for tick in range(30):                                     # проверки идут каждые 0,4 с, то есть 12 секунд
+        now[0] = tick * 0.4
+        vote.record(True)
+    assert len(vote.recorded) == 4                             # в голосование попадает по одной за три секунды, как и раньше
+
+
+# ---- экран погашен или заблокирован: камера закрывается (индикатор гаснет), а непросмотренное время считается честно
+
+def screen_app(*argv, **kw):
+    state = {"off": False}
+    monitors = [FakeMonitor(), FakeMonitor()]            # второй монитор нужен, когда камера откроется заново
+    card = FakeCard()
+    app, made, _ = make_app("--limit", "1", "--break-min", "1", *argv, monitors=monitors, card=card, screen_off=lambda: state["off"], **kw)
+    return app, state, made, card
+
+
+def test_camera_is_released_while_the_screen_is_off_and_reopened_after():
+    app, state, made, card = screen_app()
+    drive(app, 0, 20)
+    first = made[0]
+    state["off"] = True
+    drive(app, 20, 25)
+    assert first.stopped and app.monitor is None               # камера закрыта: индикатор не горит
+    assert app.state(25)["suspended"] is True and app.state(25)["camera"] is True
+    state["off"] = False
+    drive(app, 25, 30)
+    assert len(made) == 2 and made[1].started                  # после разблокировки камера снова открыта
+
+
+def test_a_short_blackout_before_the_reminder_counts_as_a_break_like_sleep_always_did():
+    app, state, _, _ = screen_app()
+    drive(app, 0, 20)                                          # лимит 60 с ещё не вышел
+    state["off"] = True
+    drive(app, 20, 200)                                        # три минуты тёмного экрана
+    state["off"] = False
+    drive(app, 200, 205)
+    assert app.tracker.breaks == 1
+
+
+def test_blacking_out_the_screen_to_dodge_the_card_is_not_a_break():
+    app, state, _, card = screen_app()
+    drive(app, 0, 70)
+    assert app.overdue and card.is_open                        # карточка «пора пройтись» висит
+    state["off"] = True
+    drive(app, 70, 700)                                        # десять минут «сна»
+    assert not card.is_open                                    # пока экран тёмный, карточки нет
+    state["off"] = False
+    drive(app, 700, 710)
+    assert app.tracker.breaks == 0 and app.overdue and card.is_open   # долг остался, карточка вернулась
+    assert any("не зараховано" in event for event in app.console.events)
+
+
+def test_a_long_sleep_counts_even_if_the_card_was_up():
+    app, state, _, _ = screen_app()
+    drive(app, 0, 70)
+    state["off"] = True
+    drive(app, 70, 70 + 1900)                                  # больше 30 минут: человек явно ушёл
+    state["off"] = False
+    drive(app, 1970, 1975)
+    assert app.tracker.breaks == 1
+
+
+def test_leaving_before_the_blackout_keeps_the_break():
+    app, state, _, _ = screen_app("--break-min", "5")
+    drive(app, 0, 70)
+    app.monitor.face_present, app.monitor.seen_override = False, False   # человек отошёл, программа это увидела
+    drive(app, 70, 140)
+    assert app.tracker.away_for(140) is not None
+    state["off"] = True
+    drive(app, 140, 400)
+    state["off"] = False
+    drive(app, 400, 405)
+    assert app.tracker.breaks == 1
+
+
+def test_system_sleep_is_judged_by_the_same_rule():
+    app, _, _, card = screen_app()
+    drive(app, 0, 70)
+    assert app.overdue
+    app.step(70 + 600)                                         # процесс «проспал» десять минут между двумя шагами
+    drive(app, 671, 676)
+    assert app.tracker.breaks == 0 and app.overdue
+
+
+def test_suspend_and_wake_commands_from_the_host_work_without_polling():
+    app, state, made, _ = screen_app()
+    drive(app, 0, 5)
+    app.handle_command("suspend", now=5)
+    drive(app, 5, 8)
+    assert app.monitor is None and app.state(8)["suspended"]
+    app.handle_command("wake", now=8)
+    drive(app, 8, 11)
+    assert app.monitor is not None and not app.state(11)["suspended"]
 
 
 # ---- настройки на лету: окно настроек ничего не перезапускает, таймер сидения не сбрасывается ----
