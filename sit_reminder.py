@@ -12,6 +12,7 @@ Step-Away (MIT), лежит в vendor/step_away/main.py без изменени�
 """
 
 import argparse
+import base64
 import ctypes
 import ctypes.util
 import fcntl
@@ -127,6 +128,31 @@ def _silence_camera_open(module):
     module.open_camera = quiet_open_camera
 
 
+FAST_CHECK_S = 0.4     # пока открыто окно «що бачить камера»: плавная картинка
+FAST_LOOP_S = 0.2
+
+
+def _throttled_vote(vote_cls, every_s, clock=time.monotonic):
+    """Голосование за присутствие, в которое попадает не больше одной проверки за every_s секунд.
+
+    Окно «що бачить камера» ускоряет саму камеру, а скорость вердикта «вы на месте» остаётся прежней: окно меняет
+    картинку, а не то, как быстро программа решает, что вы ушли."""
+
+    class ThrottledVote(vote_cls):
+        def __init__(self):
+            super().__init__()
+            self._last = None
+
+        def record(self, raw_present):
+            now = clock()
+            if self._last is not None and now - self._last < every_s - 0.05:
+                return
+            self._last = now
+            super().record(raw_present)
+
+    return ThrottledVote()
+
+
 def _far_range_monitor(module):
     """Подменяет монитор присутствия из Step-Away: дальняя модель лица и расстояние до лица.
 
@@ -138,8 +164,12 @@ def _far_range_monitor(module):
     class FarRangePresenceMonitor(base):
         def __init__(self, camera_index=module.CAMERA_INDEX, debug=False, desk_share=DESK_SHARE):
             super().__init__(camera_index=camera_index, debug=debug)
+            self._normal_interval = module.CHECK_INTERVAL_SECONDS  # обычный интервал проверок (3 с; в тестах короче)
+            self.vote = _throttled_vote(module.PresenceVote, self._normal_interval)
             self.desk_share = desk_share
             self.face_share = 0.0  # доля ширины кадра у самого крупного лица на последней проверке; 0: лица нет
+            self.last_boxes = []  # рамки лиц на последней проверке, в пикселях кадра: (x, y, ширина, высота)
+            self.checks = 0       # сколько проверок сделано (окно «что бачить камера» присылает кадр на каждую новую)
             self.seen_now = False  # на последней проверке за столом было лицо (без сглаживания, поэтому реагирует за ~3 с)
             self._detector = None
 
@@ -150,7 +180,13 @@ def _far_range_monitor(module):
             _, boxes = super()._detect_face(self._detector, frame)
             self.face_share = max((w for _, _, w, _ in boxes), default=0) / frame.shape[1]
             self.seen_now = bool(boxes) and self.face_share >= self.desk_share
+            self.last_boxes = list(boxes)
+            self.checks += 1
             return self.seen_now, boxes
+
+        def set_fast(self, fast):
+            """Частые проверки для живого окна. Цикл камеры читает интервал из модуля при каждом круге."""
+            module.CHECK_INTERVAL_SECONDS = min(FAST_CHECK_S, self._normal_interval) if fast else self._normal_interval
 
         def release(self):
             if self._detector is not None:
@@ -166,6 +202,14 @@ def _far_range_monitor(module):
     module.PresenceMonitor = FarRangePresenceMonitor
 
 
+UNOBSERVED_CREDIT_S = 1800  # сон или тёмный экран дольше получаса считается отходом, даже если висела карточка
+CLOSE_CM = 45        # ближе стольких сантиметров до камеры вы «слишком близко к экрану»
+CLOSE_HOLD_S = 10    # столько секунд подряд надо быть так близко, чтобы это считалось
+CLOSE_EVERY_S = 300  # и не чаще раза в пять минут напоминать
+CALIBRATE_S = 10     # столько секунд замеряется привычная посадка
+CALIBRATE_MIN_SAMPLES = 5
+CLOSE_RATIO = 0.75   # порог «близко» = три четверти привычного расстояния
+CLOSE_GAP_S = 10     # на столько секунд лицо может пропасть из кадра (вплотную оно не влезает), не забывая наклон
 PREVIEW_SECONDS = 6  # столько висит пробная карточка из настроек
 
 
@@ -265,6 +309,21 @@ class SitTracker:
             self.last_reminder = now
             return True
         return False
+
+    def unobserved(self, start, now, credit):
+        """Промежуток [start, now], когда ничего не наблюдалось (сон, блокировка, камера закрыта).
+
+        credit=True: человек, скорее всего, ушёл, промежуток идёт как отлучка (и может засчитаться перерывом).
+        credit=False: неизвестно (например, экран гасили, чтобы убрать карточку): ни сидение, ни отдых, время просто
+        вычитается из сидения."""
+        self.last_update = now
+        if self.session_start is None:
+            return
+        if credit:
+            if self.absent_since is None:
+                self.absent_since = start
+        else:
+            self.paused_s += now - start
 
     def _close_absence(self, now):
         if self.absent_since is None:
@@ -511,6 +570,18 @@ class CardWindow:
             return False
 
 
+def jpeg_encoder(cv2):
+    """Кадр камеры -> (JPEG, ширина, высота): уменьшенный и сжатый, он уходит в окно «що бачить камера» и нигде не сохраняется."""
+
+    def encode(frame):
+        height, width = frame.shape[:2]
+        small = cv2.resize(frame, (480, max(1, round(height * 480 / width)))) if width > 480 else frame
+        ok, data = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+        return (bytes(data), width, height) if ok else None
+
+    return encode
+
+
 def _fourcc(code):
     return int.from_bytes(code.encode("ascii"), "big")
 
@@ -588,6 +659,40 @@ def _is_ignored(path, ignored):
     return any(f"/{name}.app/".lower() in path.lower() for name in ignored)
 
 
+def _screen_locked(cg):
+    """Заблокирован ли экран: у сессии тогда есть ключ CGSSessionScreenIsLocked."""
+    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    cg.CGSessionCopyCurrentDictionary.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFDictionaryGetValue.restype = ctypes.c_void_p
+    cf.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    session = cg.CGSessionCopyCurrentDictionary()
+    if not session:
+        return False
+    key = cf.CFStringCreateWithCString(None, b"CGSSessionScreenIsLocked", 0x08000100)
+    try:
+        return bool(cf.CFDictionaryGetValue(session, key))
+    finally:
+        cf.CFRelease(key)
+        cf.CFRelease(session)
+
+
+def screen_is_off():
+    """Экран погашен или заблокирован: камера тогда не нужна и не должна гореть. False, если определить не удалось."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        cg = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        cg.CGMainDisplayID.restype = ctypes.c_uint32
+        cg.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]
+        cg.CGDisplayIsAsleep.restype = ctypes.c_int
+        return bool(cg.CGDisplayIsAsleep(cg.CGMainDisplayID())) or _screen_locked(cg)
+    except Exception:
+        return False
+
+
 def mic_in_use(ignored=MIC_IGNORED_APPS):
     """Занят ли микрофон звонком. Диктовка (Handy и другие из ignored) звонком не считается.
 
@@ -651,6 +756,9 @@ class Console:
             self._status_shown = False
         print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True, file=self.stream)
 
+    def frame(self, payload):
+        """В терминале кадры не нужны: их показывает окно приложения в строке меню."""
+
 
 class JsonConsole:
     """Для приложения-хозяина (значок в строке меню): каждое событие и состояние отдельной строкой JSON."""
@@ -671,6 +779,9 @@ class JsonConsole:
 
     def event(self, text):
         self._print({"type": "event", "time": time.strftime("%H:%M:%S"), "text": text})
+
+    def frame(self, payload):
+        self._print({"type": "frame", **payload})
 
     def status(self, text, state=None):
         if state is not None:
@@ -710,6 +821,9 @@ class Env:
     make_monitor: Optional[Callable] = None
     console: Optional[object] = None
     card: Optional[object] = None
+    screen_off: Optional[Callable] = None  # погашен или заблокирован ли экран (тогда камера закрыта)
+    encode: Optional[Callable] = None    # кадр -> (jpeg, ширина, высота) для окна «что бачить камера»
+    near: Optional[object] = None        # отдельная маленькая карточка «вы близко к экрану»
     commands: Optional[Callable] = None  # откуда брать команды хозяина; по умолчанию stdin при --control-stdin
     lock: Optional[Callable] = None      # как занять блокировку «движок уже работает»; None из lock() значит занято
 
@@ -755,6 +869,13 @@ class Reminder:
         self._seen_now = False  # последняя проверка камеры: за столом было лицо
         self._walking = False   # карточка была зелёной: вы были в отлучке
         self._preview_card = None
+        self.near = env.near or (CardWindow(screen=args.screen) if CardWindow.available() else None)
+        self._close_since = self._close_last = self._close_warned = None
+        self._calib_until, self._calib_samples, self.calibration = 0.0, [], None
+        self.camview, self._camview_sent = False, 0
+        self.screen_off_fn = env.screen_off or screen_is_off
+        self.suspend_cmd, self._suspend_start, self._last_step_at = False, None, None
+        self.encode_fn = env.encode or (lambda frame: jpeg_encoder(step_away.cv2)(frame))  # cv2 берём, когда кадр понадобится
         self._preview_until = 0.0  # до какого момента висит пробная карточка из окна настроек
         self._short_until = 0.0  # до какого момента объяснять, что короткая отлучка не засчитана
 
@@ -787,6 +908,12 @@ class Reminder:
             self.args.after_call, self.calls.after_s = number, number * 60
         elif key == "grow_after" and number >= 0:
             self.args.grow_after = number
+        elif key == "close_cm" and number > 0:
+            self.args.close_cm = number
+        elif key == "close_warn":
+            self.args.no_close_warn = number == 0
+            if number == 0:
+                self._close_since = None
         elif key == "desk_cm" and number > 0:
             self.args.desk_cm = number
             if hasattr(self.monitor, "desk_share"):
@@ -818,6 +945,17 @@ class Reminder:
         elif word == "walk":  # человек сам сказал, что идёт гулять: короткие отлучки не отбрасываем, пока он гуляет
             self.tracker.min_away_s = min(5.0, self.tracker.break_s)
             self.walk_until = now + self.tracker.break_s + 120
+        elif word == "calibrate":  # «Запам'ятати мою звичну посадку»: десять секунд меряем расстояние и ставим порог от него
+            self._calib_until, self._calib_samples = now + CALIBRATE_S, []
+            self.calibration = {"status": "running", "left": CALIBRATE_S}
+        elif word == "camview":  # окно «що бачить камера» открыто (on) или закрыто (off)
+            self.camview, self._camview_sent = bool(rest) and rest[0] == "on", 0
+            if hasattr(self.monitor, "set_fast"):
+                self.monitor.set_fast(self.camview)
+        elif word == "suspend":  # хозяин сообщает: экран гаснет, блокируется или Mac засыпает
+            self.suspend_cmd = True
+        elif word == "wake":
+            self.suspend_cmd = False
         elif word == "preview":  # «Показати картку» в настройках: как будет выглядеть, не дожидаясь лимита
             self._show_preview(now)
         elif word == "quit":
@@ -837,6 +975,9 @@ class Reminder:
             "away_s": None if away is None else round(away, 1),
             "progress_s": round(tracker.rest_progress(now), 1),
             "min_away_s": tracker.min_away_s,
+            "calibration": None if self.calibration is None else (
+                {**self.calibration, "left": max(0, round(self._calib_until - now))} if self.calibration["status"] == "running"
+                else self.calibration),
             "seen": self._seen_now,
             "typing": self._typing,
             "quiet": self.quiet and not paused,
@@ -846,7 +987,8 @@ class Reminder:
             "paused_until": self.paused_until if paused else None,
             "distance_cm": round(distance_cm(face_share)) if face_share > 0 else None,
             "breaks": tracker.breaks,
-            "camera": self.monitor is not None,
+            "camera": self.monitor is not None or self._suspend_start is not None,
+            "suspended": self._suspend_start is not None,
         }
 
     def step(self, now):
@@ -856,6 +998,17 @@ class Reminder:
         if self.walk_until and now >= self.walk_until:  # прогулка закончилась: снова обычный минимум отлучки
             self.tracker.min_away_s = min(MIN_AWAY_S, self.tracker.break_s)
             self.walk_until = 0.0
+        if self.suspend_cmd or bool(self.screen_off_fn()):
+            if self._suspend_start is None:
+                self._begin_suspend(now)
+            self._last_step_at = now
+            self.console.status("Екран вимкнено: камера теж", self.state(now))
+            return
+        if self._suspend_start is not None:
+            self._end_suspend(now)
+        elif self._last_step_at is not None and now - self._last_step_at > GAP_S:
+            self._unobserved(self._last_step_at, now)  # процесс спал вместе с Mac
+        self._last_step_at = now
         self._ensure_camera(now)
         if self.fatal:
             return
@@ -885,6 +1038,9 @@ class Reminder:
             self.console.event(f"Перерву зараховано (усього {self._breaks_seen}). Таймер сидіння скинуто.")
             self._finish_card()
         self._sync_card(now)
+        self._send_camera_frame()
+        self._calibrate(now)
+        self._check_close(now, quiet)
         face_share = getattr(monitor, "face_share", 0.0)
         self.console.status(status_line(self.tracker, now, quiet, camera_ok=monitor is not None,
                                         distance_cm=distance_cm(face_share) if face_share > 0 else None,
@@ -899,6 +1055,36 @@ class Reminder:
         if self.quiet and not quiet:
             self.console.event("Нагадування знову ввімкнено.")
         self._in_call, self.quiet = in_call, quiet
+
+    def _begin_suspend(self, now):
+        """Экран погас или заблокирован: закрываем камеру (индикатор гаснет) и убираем карточки."""
+        self._suspend_start = now
+        monitor, self.monitor = self.monitor, None
+        if monitor is not None:
+            monitor.stop()
+            monitor.join(timeout=self.sa.CHECK_INTERVAL_SECONDS * 2)
+        for card in (self.card, self.near):
+            if card is not None and card.is_open:
+                card.close()
+        self._seen_now = self._typing = False
+        self.console.event("Екран вимкнено або заблоковано: камеру закрито.")
+
+    def _end_suspend(self, now):
+        start, self._suspend_start = self._suspend_start, None
+        self._unobserved(start, now)
+        self.console.event("Екран знову ввімкнено: камеру відкрито.")
+
+    def _unobserved(self, start, now):
+        """Промежуток без наблюдений. Засчитываем его как отход, кроме одного случая: когда висела карточка «пора
+        пройтись», человек не отходил (камера не видела) и промежуток короче получаса. Так экран или сон нельзя
+        использовать, чтобы убрать карточку и получить перерыв, не вставая."""
+        tracker = self.tracker
+        away = tracker.away_for(start)
+        left_before = away is not None and away >= tracker.min_away_s
+        credit = (not self.overdue) or left_before or now - start >= UNOBSERVED_CREDIT_S
+        tracker.unobserved(start, now, credit)
+        if not credit:
+            self.console.event("Сон або вимкнений екран не зараховано як перерву: спершу треба було встати.")
 
     def _ensure_camera(self, now):
         monitor = self.monitor
@@ -975,6 +1161,88 @@ class Reminder:
             return GROW_SCALES[0]
         return GROW_SCALES[min(int((now - self.overdue_since) // grow_s), len(GROW_SCALES) - 1)]
 
+    def loop_seconds(self):
+        """Пауза между шагами: пока смотрят живой кадр, шаги чаще."""
+        return FAST_LOOP_S if self.camview else LOOP_SECONDS
+
+    def _send_camera_frame(self):
+        """Пока окно «що бачить камера» открыто: на каждую новую проверку камеры шлём кадр с рамками лиц и теми, что
+        значат пороги. Кадры только летят в окно, на диск они не попадают."""
+        monitor = self.monitor
+        checks = getattr(monitor, "checks", 0)
+        frame = getattr(monitor, "latest_frame", None)
+        if not self.camview or frame is None or checks == self._camview_sent:
+            return
+        encoded = self.encode_fn(frame)
+        if encoded is None:
+            return
+        data, width, height = encoded
+        self._camview_sent = checks
+        share = getattr(monitor, "face_share", 0.0)
+        self.console.frame({
+            "jpeg": base64.b64encode(data).decode("ascii"), "width": width, "height": height,
+            "boxes": [[x / width, y / height, w / width, h / height] for x, y, w, h in getattr(monitor, "last_boxes", [])],
+            "share": round(share, 4), "seen": bool(self._seen_now),
+            "distance_cm": round(distance_cm(share)) if share > 0 else None,
+            "desk_cm": self.args.desk_cm, "close_cm": self.args.close_cm,
+            "desk_share": getattr(monitor, "desk_share", DESK_SHARE),
+        })
+
+    def _distance_now(self):
+        face_share = getattr(self.monitor, "face_share", 0.0)
+        return distance_cm(face_share) if face_share > 0 and self._seen_now else None
+
+    def _calibrate(self, now):
+        """Пока идёт замер, копим расстояния; по окончании берём медиану и ставим порог. Лицо камера видит под углом
+        (ноутбук стоит сбоку от монитора), так что абсолютные сантиметры лгут, а привычное значение пользователя нет."""
+        if not self._calib_until:
+            return
+        distance = self._distance_now()
+        if distance is not None:
+            self._calib_samples.append(distance)
+        if now < self._calib_until:
+            return
+        self._calib_until = 0.0
+        if len(self._calib_samples) < CALIBRATE_MIN_SAMPLES:
+            self.calibration = {"status": "failed"}
+            self.console.event("Не вдалося виміряти звичну посадку: камера вас майже не бачила.")
+            return
+        samples = sorted(self._calib_samples)
+        normal = round(samples[len(samples) // 2])
+        close = min(80, max(25, round(normal * CLOSE_RATIO / 5) * 5))
+        self.args.close_cm = close
+        self.calibration = {"status": "done", "normal_cm": normal, "close_cm": close}
+        self.console.event(f"Звична відстань ~{normal} см, попереджаю ближче за {close} см.")
+
+    def _check_close(self, now, quiet):
+        """Мягкое предупреждение, если вы долго сидите слишком близко к камере (а значит, к экрану).
+
+        Расстояние оценивается по размеру лица. Считается только непрерывное приближение дольше CLOSE_HOLD_S; если лицо
+        на миг пропало (вплотную оно не влезает в кадр), приближение не забывается. Молчим, пока висит карточка «пора
+        пройтись» или идёт звонок: там и так внимание занято."""
+        if self.args.no_close_warn or self.near is None:
+            self._close_since = None
+            return
+        face_share = getattr(self.monitor, "face_share", 0.0)
+        distance = self._distance_now()
+        if distance is not None and distance < self.args.close_cm:
+            self._close_last = now
+            if self._close_since is None:
+                self._close_since = now
+        elif distance is not None or (self._close_last is not None and now - self._close_last > CLOSE_GAP_S):
+            self._close_since = None
+        if self._close_since is None or now - self._close_since < CLOSE_HOLD_S:
+            return
+        if quiet or (self.overdue and self.card is not None and self.card.is_open):
+            return
+        if self._close_warned is not None and now - self._close_warned < CLOSE_EVERY_S:
+            return
+        self._close_warned = now
+        shown = round(distance_cm(face_share)) if face_share > 0 else round(self.args.close_cm)
+        self.console.event(f"Ви близько до екрана (~{shown} см). Відсуньтеся, щоб очі не втомлювались.")
+        self.near.show("Ви близько до екрана", f"Зараз приблизно {shown} см. Відсуньтеся: очам так легше.",
+                       "", None, scale=0.9, chime=False, mode="near")
+
     def _show_preview(self, now):
         if self.overdue:  # настоящая карточка уже на экране, пробная была бы путаницей
             return
@@ -1017,6 +1285,8 @@ class Reminder:
     def close(self):
         if self.card is not None:
             self.card.close()
+        if self.near is not None:
+            self.near.close()
         if self.monitor is not None:
             self.monitor.stop()
             self.monitor.join(timeout=self.sa.CHECK_INTERVAL_SECONDS * 2)
@@ -1040,7 +1310,7 @@ def run(args, step_away, env=None):
     try:
         while app.fatal is None and not app.stop_requested and not getattr(app.console, "closed", False):
             app.step(app.clock())
-            app.sleep(LOOP_SECONDS)
+            app.sleep(app.loop_seconds())
     except KeyboardInterrupt:
         pass
     finally:
@@ -1152,6 +1422,11 @@ def parse_args(argv):
                              "можна повторювати")
     parser.add_argument("--camera", type=int, default=0,
                         help="номер камери; якщо ввімкнулась не та (iPhone, зовнішня), спробуйте 1 (за замовчуванням %(default)s)")
+    parser.add_argument("--close-cm", type=float, default=CLOSE_CM,
+                        help="ближче скількох сантиметрів від камери попереджати «ви близько до екрана» "
+                             "(за замовчуванням %(default)s)")
+    parser.add_argument("--no-close-warn", action="store_true",
+                        help="не попереджати, що ви сидите надто близько до екрана")
     parser.add_argument("--desk-cm", type=float, default=DESK_CM,
                         help="далі скількох сантиметрів від камери (оцінка за розміром обличчя) ви не за столом "
                              "(за замовчуванням %(default)s)")
