@@ -1,138 +1,139 @@
-# Пора пройтись
+# Time to walk (Пора пройтись)
 
-Следит через камеру MacBook, как долго вы сидите за столом без перерыва, и если
-пересидели, присылает уведомление со звуком (и повторяет его, пока вы не встанете).
-На звонках молчит.
+**English** · [Українська](README.uk.md)
 
-Детекция присутствия не написана с нуля: используется проект
-[Step-Away](https://github.com/Tarun5v/Step-Away) (MIT): камера, распознавание лица
-через MediaPipe и сглаживание по нескольким кадрам. Его код лежит в
-`vendor/step_away/` без изменений. Всё остальное (подсчёт времени сидения, звонки,
-напоминания) в `sit_reminder.py`. В отличие от самого Step-Away, здесь нет блокировки
-экрана, полноэкранных оверлеев, воды и правила 20-20-20: только мягкое напоминание.
+Watches through your MacBook camera how long you sit at the desk without a break and, if you overstay,
+sends a notification with a sound (and repeats it until you get up). Stays silent during calls.
 
-> **Не запускайте `vendor/step_away/main.py` напрямую.** Это оригинальный Step-Away, он блокирует экран,
-> когда вы отходите от стола.
+Author: [SaintD1smas](https://github.com/SaintD1smas)
 
-## Статус
+Presence detection is not written from scratch: it uses [Step-Away](https://github.com/Tarun5v/Step-Away) (MIT),
+which provides the camera, face detection via MediaPipe and smoothing over several frames. Its code lives in
+`vendor/step_away/` unmodified. Everything else (sitting time, calls, reminders) is in `sit_reminder.py`.
+Unlike Step-Away itself, there is no screen locking, full-screen overlays, water tracking or 20-20-20 rule:
+only a gentle reminder.
 
-- **Работает сейчас:** первая версия из терминала (`sit_reminder.py`). Таймер сидения с паузой и суммарным перерывом, баннер со звуком и повтор, тишина на звонках, перезапуск камеры, если она пропала. Логика покрыта тестами, но **на реальном MacBook программа ещё не запускалась**: работу с живой камерой, показ уведомлений и определение звонков нужно проверить у себя (см. `--doctor`).
-- **Спроектировано, пока не реализовано:** приложение в строке меню с иконкой и поповером, карточка в углу экрана, которую нельзя закрыть (бюджет отсрочек), интерфейс на украинском с настраиваемыми порогами и текстами. Интерактивный макет с логикой и настройками: [`docs/design/pora-proyti-makety.html`](docs/design/pora-proyti-makety.html). Откройте файл в браузере (нужна сеть для шрифтов и диаграммы).
+> **Do not run `vendor/step_away/main.py` directly.** It is the original Step-Away and locks your screen when you
+> step away.
 
-## Установка
+## Status
 
-Нужен **Python 3.10–3.12** (MediaPipe 0.10.21 не ставится на 3.13) и Mac на
-Apple Silicon или Intel с macOS 12+.
+- **Works now:** a first version run from the terminal (`sit_reminder.py`). Sitting timer with pause and cumulative
+  breaks, banner with sound and repeats, silence during calls, camera restart if it drops. The logic is covered by
+  tests, but **it has not been run on a real MacBook yet**: live camera, notification display and call detection
+  need to be checked on your machine (see `--doctor`).
+- **Designed, not implemented yet:** a menu bar app with an icon and popover, a corner card that cannot be dismissed
+  (snooze budget), a Ukrainian interface with configurable thresholds and texts. Interactive mock:
+  [`docs/design/pora-proyti-makety.html`](docs/design/pora-proyti-makety.html) (open in a browser, network needed
+  for fonts and the diagram).
+
+## Install
+
+You need **Python 3.10–3.12** (MediaPipe 0.10.21 does not install on 3.13) and a Mac (Apple Silicon or Intel, macOS 12+).
 
 ```bash
-python3.12 -m venv .venv          # если нет 3.12: brew install python@3.12
+python3.12 -m venv .venv          # no 3.12? brew install python@3.12
 source .venv/bin/activate
-pip install -r requirements.txt   # около 0,9 ГБ: MediaPipe тянет за собой JAX
+pip install -r requirements.txt   # about 0.9 GB: MediaPipe pulls in JAX
 ```
 
-## Запуск
+## Run
 
 ```bash
-python sit_reminder.py --doctor        # камера, модель, лицо, уведомления, микрофон
-python sit_reminder.py --test-notify   # убедиться, что уведомление видно
-python sit_reminder.py                 # работать: напомнить через 45 минут сидения
+python sit_reminder.py --doctor        # camera, model, face, notifications, microphone
+python sit_reminder.py --test-notify   # check that the notification is visible
+python sit_reminder.py                 # work: remind after 45 minutes of sitting
+python sit_reminder.py --version
 ```
 
-При первом запуске macOS спросит доступ к камере для терминала. Если не спросил:
-*Системные настройки → Конфиденциальность и безопасность → Камера* и включите свой терминал.
+On first run macOS asks for camera access for your terminal. If it does not:
+*System Settings → Privacy & Security → Camera*, enable your terminal.
 
-`--doctor` стоит запустить первым, сидя на своём обычном месте. Он показывает:
-- идут ли кадры с камеры (если включилась не та, например iPhone, добавьте `--camera 1`);
-- находит ли детектор ваше лицо и какую долю ширины кадра оно занимает (подробнее в разделе «Ограничения»);
-- дошло ли уведомление (если система его не приняла, появится окно);
-- занят ли микрофон: зайдите в звонок и запустите ещё раз, должно быть «занят».
+Run `--doctor` first, sitting where you usually sit. It shows whether frames arrive (if the wrong camera starts,
+e.g. an iPhone, add `--camera 1`), whether your face is found and how much of the frame width it takes, whether
+the notification arrived (if the system refused it, a window appears), and whether the microphone is busy (join a
+call and run it again: it should say busy).
 
-В терминале идёт строка состояния: `Сидите: 32:10 | до напоминания: 12:50 | перерыв: 02:30 из 05:00`.
-Программа работает, пока открыто окно терминала. Автозапуска при входе в систему пока нет.
+The terminal shows a status line: `Сидите: 32:10 | до напоминания: 12:50 | перерыв: 02:30 из 05:00`.
+The program runs while the terminal window is open. There is no autostart yet.
 
-## Настройки
+## Options
 
-| Флаг | По умолчанию | Что делает |
+| Flag | Default | What it does |
 | --- | --- | --- |
-| `--limit МИН` | 45 | сколько минут можно сидеть подряд |
-| `--break-min МИН` | 5 | сколько минут вне стола нужно для перерыва |
-| `--break-window МИН` | 15 | за сколько минут отлучки складываются в один перерыв. 0: нужен один непрерывный |
-| `--remind-every МИН` | 5 | как часто повторять напоминание, пока вы не встали |
-| `--after-call МИН` | 2 | сколько молчать после звонка |
-| `--no-call-detect` | выкл. | не молчать на звонках (если микрофон занят весь день) |
-| `--camera N` | 0 | номер камеры |
-| `--say` | выкл. | ещё и произносить напоминание голосом (macOS, голос Milena) |
-| `--debug` | выкл. | печатать результат каждой проверки камеры. Кадры при этом сохраняются в `.debug_frames/` |
+| `--limit MIN` | 45 | how many minutes you may sit in a row |
+| `--break-min MIN` | 5 | minutes away from the desk needed for a break |
+| `--break-window MIN` | 15 | window in which absences add up to one break; 0: one continuous break needed |
+| `--remind-every MIN` | 5 | how often to repeat the reminder while you keep sitting |
+| `--after-call MIN` | 2 | how long to stay silent after a call |
+| `--no-call-detect` | off | do not stay silent on calls (if the microphone is busy all day) |
+| `--camera N` | 0 | camera index |
+| `--say` | off | also speak the reminder (macOS, Milena voice) |
+| `--debug` | off | print every camera check; frames are saved to `.debug_frames/` |
 
-Быстро посмотреть, как это работает: `python sit_reminder.py --limit 0.5 --break-min 0.3 --remind-every 0.2`
-(напоминание через 30 секунд).
+Quick demo: `python sit_reminder.py --limit 0.5 --break-min 0.3 --remind-every 0.2` (reminder in 30 seconds).
 
-## Как это работает
+## How it works
 
-- **Вы за столом**, если камера видит лицо или вы недавно трогали клавиатуру или мышь (сидите, но вне кадра).
-  Камера открыта всё время и смотрит раз в 3 секунды, индикатор горит. Решение принимается по нескольким
-  последним кадрам, чтобы не мигать.
-- **Таймер сидения** считает время за столом. Отлучка дольше минуты ставит его на паузу, а короче
-  (взгляд вниз, наклонились за чем-то) за отлучку не считается.
-- **Перерыв** засчитывается, когда отлучки (каждая от минуты) за последние 15 минут сложились в 5 минут.
-  Вышли на 3 минуты, вернулись, через 10 минут вышли ещё на 2: перерыв засчитан, таймер сброшен.
-  Один перерыв сразу в 5 минут засчитывается так же. Если ноутбук спал, это время считается отлучкой.
-- **Напоминание** приходит, когда набралось 45 минут, и повторяется каждые 5, пока вы за столом. Пока
-  вы гуляете, не беспокоит.
-- **Если камера пропала** (сон, отключили), программа пробует снова через 5, 10, 20 секунд и так до минуты,
-  а таймер идёт как раньше. Если камера не заработала ни разу, программа завершится и назовёт причину.
-- **Если система не приняла уведомление**, появится окно с тем же текстом.
+- **You are at the desk** if the camera sees a face or you recently touched the keyboard or mouse. The camera stays
+  open and looks every 3 seconds (the indicator is on). The verdict uses several recent frames to avoid flicker.
+- **Sitting timer** counts time at the desk. An absence longer than a minute pauses it; a shorter one (looking down,
+  leaning over) does not count as an absence.
+- **A break** is counted when absences (each at least a minute) over the last 15 minutes add up to 5 minutes. Leave for
+  3 minutes, return, leave for 2 more ten minutes later: break counted, timer reset. One 5-minute break works the same
+  way. If the laptop slept, that time counts as an absence.
+- **Reminder** comes after 45 minutes and repeats every 5 while you are at the desk. It does not bother you while you walk.
+- **If the camera drops** (sleep, unplugged) the program retries after 5, 10, 20 seconds up to a minute, and the timer
+  keeps going. If the camera never worked, the program exits and says why.
+- **If the system refuses the notification**, a window with the same text appears.
 
-## Звонки
+## Calls
 
-Пока другое приложение держит микрофон, программа молчит, и ещё 2 минуты после звонка (чтобы вы успели
-записать итоги). Напоминание при этом не теряется: если лимит уже вышел, оно придёт сразу после тишины.
-Время звонка идёт в сидение.
+While another app holds the microphone the program stays silent, and for 2 more minutes afterwards (so you can write
+up the notes). The reminder is not lost: if the limit has passed, it arrives right after the silence. Call time counts
+as sitting.
 
-Микрофон определяется через CoreAudio (запущено ли устройство ввода по умолчанию). Это ловит Zoom,
-Google Meet в браузере, Teams, Slack Huddle и FaceTime. Чего это не ловит и где ошибается:
+The microphone is detected via CoreAudio (is the default input device running anywhere). It catches Zoom, Google Meet
+in a browser, Teams, Slack Huddle and FaceTime. What it misses or gets wrong:
 
-- вебинар в режиме «только слушаю» без микрофона и звонок на другом устройстве не определяются;
-- если микрофон занят весь день (голосовой канал, диктовка), напоминаний не будет совсем:
-  запускайте с `--no-call-detect`;
-- показ экрана без звонка и офлайн-встречи не определяются: на такие случаи останавливайте программу (Ctrl+C).
+- a listen-only webinar with no microphone and a call on another device are not detected;
+- if the microphone is busy all day (voice channel, dictation) you will get no reminders at all: use `--no-call-detect`;
+- screen sharing without a call and in-person meetings are not detected: stop the program (Ctrl+C).
 
-Эта часть написана без доступа к Mac и проверена только тестами с подставным микрофоном. Проверьте её
-в первый же день: зайдите в звонок и запустите `python sit_reminder.py --doctor`.
+This part was written without access to a Mac and is tested only with a fake microphone. Check it on day one: join a
+call and run `python sit_reminder.py --doctor`.
 
-## Ограничения
+## Limitations
 
-- **Расстояние до экрана.** Используется детектор ближнего радиуса. `--doctor` показывает, какую долю ширины кадра
-  занимает рамка вокруг лица. Начиная с ~17% запас комфортный, при 15-16% вы на границе (будет предупреждение
-  «НА ГРАНИЦЕ»), а мельче детектор лицо не видит. По грубой оценке граница проходит около метра от экрана:
-  откинулись дальше, и программа решит, что вас нет. Тогда сядьте ближе или чаще трогайте клавиатуру.
-- **Присутствие, а не сидение.** Программа видит, что вы у компьютера, но не отличает сидение от стояния:
-  у стоячего стола в кадре она считает вас сидящим.
-- **Ошибаться можно в обе стороны.** Ложное «вас нет» (плохой свет, контровой свет, взгляд вниз надолго)
-  может засчитать перерыв, которого не было. Точность распознавания измерена на одном фото, на живой
-  камере не проверялась.
-- **Уведомления.** Режим «Фокусирование» подавляет баннер молча, программа этого не видит.
-  Если баннера нет, проверьте *Системные настройки → Уведомления* для «Редактор скриптов» (Script Editor).
-- **Нет обхода от самого себя.** Программу можно остановить в любой момент (Ctrl+C), и ничто не мешает это сделать.
-- **Тяжёлые зависимости.** MediaPipe 0.10.21 пришит к Python до 3.12, использует устаревающий интерфейс
-  и тянет около 0,9 ГБ.
+- **Distance to the screen.** A short-range detector is used. `--doctor` shows what share of the frame width the face
+  box takes. From about 17% you have a comfortable margin, at 15-16% you are at the edge (you get an "НА ГРАНИЦЕ"
+  warning), and smaller faces are not detected. Roughly, the edge is about a meter from the screen: lean back further and
+  the program decides you left. Sit closer or touch the keyboard more often.
+- **Presence, not sitting.** It sees that you are at the computer but cannot tell sitting from standing: at a standing
+  desk in frame it counts you as sitting.
+- **Errors go both ways.** A false "not there" (bad or back light, looking down for long) can count a break that did
+  not happen. Accuracy was measured on one photo, not on a live camera.
+- **Notifications.** Focus mode suppresses the banner silently and the program cannot tell. If there is no banner, check
+  *System Settings → Notifications* for Script Editor.
+- **No protection from yourself.** You can stop the program any time (Ctrl+C) and nothing prevents it.
+- **Heavy dependencies.** MediaPipe 0.10.21 is tied to Python up to 3.12, uses a deprecating API and pulls in ~0.9 GB.
 
-## Приватность
+## Privacy
 
-Всё считается локально. Кадры никуда не отправляются и не сохраняются (кроме режима
-`--debug`, см. выше). Сетевого кода в программе нет. Зелёный индикатор камеры горит, пока программа работает.
+Everything is computed locally. Frames are never sent anywhere and not saved (except in `--debug` mode). The program has
+no networking code. The green camera indicator stays on while it runs.
 
-## Тесты
+## Tests
 
 ```bash
 pip install pytest
 python -m pytest tests -q
 ```
 
-Тесты логики и главного цикла идут быстро и без камеры. Часть с настоящим детектором (`tests/test_detector.py`)
-пропускается, если не установлен mediapipe. Для неё в `tests/fixtures/` лежит общедоступное фото NASA.
+Logic and main-loop tests are fast and need no camera. The part with the real detector (`tests/test_detector.py`) is
+skipped when mediapipe is not installed; it uses a public-domain NASA photo from `tests/fixtures/`.
 
-## Лицензии
+## Credits and licenses
 
-`vendor/step_away/`: © Step-Away, лицензия MIT, см. `vendor/step_away/LICENSE`
-и `vendor/step_away/UPSTREAM.md` (источник и коммит).
+Author: [SaintD1smas](https://github.com/SaintD1smas). No license has been chosen for the project's own code yet.
+`vendor/step_away/`: © Step-Away, MIT license, see `vendor/step_away/LICENSE` and `vendor/step_away/UPSTREAM.md`.

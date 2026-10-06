@@ -7,6 +7,8 @@
 Детекция присутствия (камера, MediaPipe, сглаживание кадров) взята из проекта
 Step-Away (MIT), лежит в vendor/step_away/main.py без изменений. Здесь только
 подсчёт времени, звонки и уведомления: никакой блокировки экрана и оверлеев.
+
+Автор: SaintD1smas (https://github.com/SaintD1smas)
 """
 
 import argparse
@@ -22,6 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+AUTHOR = "SaintD1smas"
+AUTHOR_URL = "https://github.com/SaintD1smas"
+VERSION = "0.2"
 VENDOR_MAIN = Path(__file__).parent / "vendor" / "step_away" / "main.py"
 
 DEFAULT_LIMIT_MIN = 45
@@ -429,7 +434,7 @@ class Reminder:
 def run(args, step_away, env=None):
     app = Reminder(args, step_away, env)
     calls = "" if args.no_call_detect else ", на звонках молчу"
-    app.console.event(f"Слежу за камерой {args.camera}. Лимит {args.limit:g} мин, перерыв от {args.break_min:g} мин{calls}. Ctrl+C: выход.")
+    app.console.event(f"Пора пройтись {VERSION} by {AUTHOR}. Слежу за камерой {args.camera}. Лимит {args.limit:g} мин, перерыв от {args.break_min:g} мин{calls}. Ctrl+C: выход.")
     try:
         while app.fatal is None:
             app.step(app.clock())
@@ -506,7 +511,9 @@ def doctor(args, step_away, out=print, sleep=time.sleep):
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(description="Напоминание пройтись, если долго сидите")
+    parser = argparse.ArgumentParser(description="Напоминание пройтись, если долго сидите",
+                                     epilog=f"Автор: {AUTHOR} ({AUTHOR_URL})")
+    parser.add_argument("--version", action="version", version=f"Пора пройтись {VERSION}, автор {AUTHOR} ({AUTHOR_URL})")
     parser.add_argument("--limit", type=float, default=DEFAULT_LIMIT_MIN,
                         help="сколько минут можно сидеть подряд (по умолчанию %(default)s)")
     parser.add_argument("--break-min", type=float, default=DEFAULT_BREAK_MIN,
