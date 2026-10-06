@@ -187,51 +187,51 @@ enum Insights {
         let limitMin = settings.limit  // лимит напоминаний: сам по себе в оценку не входит, но совет может его ужесточить
         let d = DaySummary(stats)
         guard d.rated else {
-            return [Tip(kind: .info, text: "Поки що замало даних. Посидіть за комп’ютером хоча б пів години, і я зможу оцінити день.")]
+            return [Tip(kind: .info, text: "Замало даних: оцінка з’явиться після півгодини за столом.")]
         }
         let expected = expectedBreaks(d)
         let shorterLimit: TipAction? = limitMin > 30 ? .setLimit(30) : nil
         var warns: [Tip] = [], goods: [Tip] = []
 
         if d.breaks == 0 {
-            warns.append(Tip(kind: .warn, text: "Жодної зарахованої перерви за \(spanText(Double(d.sittingMin * 60))) сидіння. Завтра вставайте одразу, як з’явиться картка, і ходіть цілі перерви.", action: shorterLimit))
+            warns.append(Tip(kind: .warn, text: "За \(spanText(Double(d.sittingMin * 60))) сидіння жодної перерви. Завтра вставайте одразу, як з’явиться картка.", action: shorterLimit))
         } else if d.breaks < expected {
-            warns.append(Tip(kind: .warn, text: "Зараховано перерв: \(d.breaks) із приблизно \(expected) бажаних. Додайте ще \(expected - d.breaks).", action: shorterLimit))
+            warns.append(Tip(kind: .warn, text: "Перерв зараховано: \(d.breaks) з ~\(expected). Додайте ще \(expected - d.breaks).", action: shorterLimit))
         } else {
-            goods.append(Tip(kind: .good, text: "Перерв достатньо: \(d.breaks). Так і тримайте."))
+            goods.append(Tip(kind: .good, text: "Перерв достатньо: \(d.breaks). Так тримати."))
         }
 
         if d.tracksOverdue {
             if d.overdueMin >= 10 || Double(d.overdueMin) > Double(d.sittingMin) * 0.15 {
-                warns.append(Tip(kind: .warn, text: "Понад ліміт ви просиділи \(spanText(Double(d.overdueMin * 60))): картку відкладали. Спробуйте одразу натискати «Іду гуляти».",
+                warns.append(Tip(kind: .warn, text: "Після нагадування ви ще сиділи \(spanText(Double(d.overdueMin * 60))). Спробуйте одразу натискати «Іду гуляти».",
                                  action: settings.remindEvery > 3 ? .setRemindEvery(3) : nil))
             } else if d.overdueMin == 0 {
-                goods.append(Tip(kind: .good, text: "Картку не ігнорували: жодної хвилини понад ліміт."))
+                goods.append(Tip(kind: .good, text: "Картку не ігнорували: після нагадування одразу вставали."))
             }
             if let worst = worstHour(stats) {
-                warns.append(Tip(kind: .warn, text: "Найважча година: \(String(format: "%02d", worst.hour)):00, понад ліміт \(worst.minutes) хв. Заплануйте там коротку прогулянку."))
+                warns.append(Tip(kind: .warn, text: "Найважча година: \(String(format: "%02d", worst.hour)):00 (\(worst.minutes) хв після нагадування). Заплануйте тут прогулянку."))
             }
         }
 
         if d.longestMin > bout * 3 / 2 {
-            warns.append(Tip(kind: .warn, text: "Найдовше без перерви: \(spanText(Double(d.longestMin * 60))). Дослідження пов’язують сидіння понад ~30 хв поспіль із вищим ризиком: розіб’йте цей відрізок на частини.", action: shorterLimit))
+            warns.append(Tip(kind: .warn, text: "Без перерви просиділи \(spanText(Double(d.longestMin * 60))). Краще не довше ~30 хв поспіль.", action: shorterLimit))
         } else if d.longestMin <= bout {
-            goods.append(Tip(kind: .good, text: "Жодного сидіння довше за ліміт."))
+            goods.append(Tip(kind: .good, text: "Жодного відрізка довше 30 хв без перерви."))
         }
 
         if d.callMin >= 60 || (d.sittingMin > 0 && Double(d.callMin) > Double(d.sittingMin + d.callMin) * 0.25 && d.callMin >= 20) {
-            warns.append(Tip(kind: .info, text: "На дзвінках \(spanText(Double(d.callMin * 60))). Якщо можна, розмовляйте стоячи або ходячи: це теж рух."))
+            warns.append(Tip(kind: .info, text: "На дзвінках \(spanText(Double(d.callMin * 60))): розмовляйте стоячи чи ходячи, це теж рух."))
         }
         if d.pausedMin >= 30 && Double(d.pausedMin) > Double(d.sittingMin + d.pausedMin) * 0.25 {
-            warns.append(Tip(kind: .info, text: "Пауза забрала \(spanText(Double(d.pausedMin * 60))): у цей час нагадувань не було."))
+            warns.append(Tip(kind: .info, text: "Паузи забрали \(spanText(Double(d.pausedMin * 60))): тоді нагадувань не було."))
         }
         if d.sittingMin > 480 {  // понад 8 годин на день: поріг, за яким ризик росте, якщо мало руху (Ekelund 2016)
-            warns.append(Tip(kind: .warn, text: "За столом \(spanText(Double(d.sittingMin * 60))): це багато навіть з перервами. Спробуйте завтра закінчити на годину раніше або винести частину справ у рух."))
+            warns.append(Tip(kind: .warn, text: "\(spanText(Double(d.sittingMin * 60))) за столом: багато навіть з перервами. Спробуйте завтра закінчити раніше."))
         }
 
         let goal = Int(settings.goalBreaks)
         if goal > 0 && d.breaks >= goal {
-            goods.insert(Tip(kind: .good, text: "Мету на день виконано: \(d.breaks) із \(goal) перерв."), at: 0)
+            goods.insert(Tip(kind: .good, text: "Мету виконано: \(d.breaks) з \(goal) перерв."), at: 0)
         }
 
         if warns.isEmpty { return Array(goods.prefix(3)) }
@@ -249,28 +249,28 @@ enum Insights {
             return (entry.label, summary, score)
         }
         guard rated.count >= 2 else {
-            return [Tip(kind: .info, text: "Тиждень ще збирається: оцінених днів \(rated.count). Із двох днів почну порівнювати.")]
+            return [Tip(kind: .info, text: "Тиждень ще збирається: оцінених днів \(rated.count). Порівняння з’явиться з двох.")]
         }
         var tips: [Tip] = []
         if let worst = rated.min(by: { $0.score < $1.score }), worst.score < 60 {
-            tips.append(Tip(kind: .warn, text: "Найслабший день: \(worst.label), оцінка \(worst.score). Саме на нього заплануйте перерви наперед."))
+            tips.append(Tip(kind: .warn, text: "Найслабший день: \(worst.label) (оцінка \(worst.score)). Заплануйте на нього перерви наперед."))
         }
         let half = rated.count / 2
         let early = rated.prefix(half).map(\.score), late = rated.suffix(half).map(\.score)
         let delta = Int((Double(late.reduce(0, +)) / Double(late.count) - Double(early.reduce(0, +)) / Double(early.count)).rounded())
         if delta >= 8 {
-            tips.append(Tip(kind: .good, text: "Тиждень іде вгору: останні дні на \(delta) балів кращі за початок."))
+            tips.append(Tip(kind: .good, text: "Тиждень іде вгору: кінець на \(delta) \(pointsWord(delta)) кращий за початок."))
         } else if delta <= -8 {
-            tips.append(Tip(kind: .warn, text: "Останні дні гірші за початок тижня на \(-delta) балів. Поверніть звичку вставати за першою карткою."))
+            tips.append(Tip(kind: .warn, text: "Кінець тижня на \(-delta) \(pointsWord(-delta)) гірший за початок. Повертайте звичку вставати за першою карткою."))
         }
         var streak = 0
         for entry in rated.reversed() { if entry.score >= 70 { streak += 1 } else { break } }
-        if streak >= 2 { tips.append(Tip(kind: .good, text: "Серія хороших днів: \(streak). Не перериваймо.")) }
+        if streak >= 2 { tips.append(Tip(kind: .good, text: "Серія хороших днів: \(streak). Так тримати.")) }
         let breaks = rated.map(\.summary.breaks).reduce(0, +), expected = rated.map { expectedBreaks($0.summary) }.reduce(0, +)
         if breaks < expected {
-            tips.append(Tip(kind: .warn, text: "За тиждень зараховано \(breaks) перерв із приблизно \(expected). Додавайте по одній-двом на день."))
+            tips.append(Tip(kind: .warn, text: "За тиждень перерв: \(breaks) з ~\(expected). Додавайте по одній-двом на день."))
         }
-        return Array((tips.isEmpty ? [Tip(kind: .good, text: "Тиждень рівний, без провалів. Тримайте темп.")] : tips).prefix(3))
+        return Array((tips.isEmpty ? [Tip(kind: .good, text: "Тиждень рівний, без провалів. Так тримати.")] : tips).prefix(3))
     }
 
     /// Текст вечірнього підсумку для сповіщення: заголовок і одна головна порада.
@@ -302,12 +302,12 @@ func selftestInsights() -> Never {
 
     let tidy = day({ fill(&$0, 540, 570, 1); fill(&$0, 570, 576, 2); fill(&$0, 576, 606, 1); fill(&$0, 606, 612, 2) }, breaks: 2, longest: 1800)
     check((Insights.score(DaySummary(tidy)) ?? 0) >= 90, "аккуратный день должен быть в зелёной зоне")
-    check(Insights.dayTips(tidy, settings: settings).contains { $0.text.contains("Мету на день виконано") }, "цель выполнена: похвала")
+    check(Insights.dayTips(tidy, settings: settings).contains { $0.text.contains("Мету виконано") }, "цель выполнена: похвала")
 
     let lazy = day({ fill(&$0, 540, 600, 1); fill(&$0, 600, 720, 5) }, breaks: 0, longest: 10800)
     check((Insights.score(DaySummary(lazy)) ?? 100) <= 25, "день без перерв и с долгим сиденьем понад ліміт: низкая")
     let lazyTips = Insights.dayTips(lazy, settings: settings).map(\.text).joined(separator: " ")
-    check(lazyTips.contains("Жодної зарахованої перерви"), "советует вставать за картой")
+    check(lazyTips.contains("жодної перерви"), "советует вставать за картой")
     check(lazyTips.contains("Найважча година"), "называет самый тяжёлый час")
 
     // Три части складываются ровно в 100, одинаково для всех дней (старые тоже: «понад ліміт» в оценку не входит).
