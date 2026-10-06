@@ -300,13 +300,26 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let today = DayStats.today()
         let sentFile = Paths.supportDir.appendingPathComponent("summary-sent.txt")
         guard (try? String(contentsOf: sentFile, encoding: .utf8)) != today,
-              let text = Insights.summaryNotification(model.stats, settings: settings) else { return }
+              let text = Insights.summaryNotification(model.stats, settings: settings, past: pastScores(), yesterday: dayKey(back: 1)) else { return }
         try? today.write(to: sentFile, atomically: true, encoding: .utf8)
         // Уведомление показывает отдельный запуск этого же приложения через LaunchServices, как и у движка.
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        task.arguments = ["-g", "-j", "-n", Bundle.main.bundlePath, "--args", "--title", text.title, "--body", text.body]
+        task.arguments = ["-g", "-j", "-n", Bundle.main.bundlePath, "--args", "--title", text.title, "--subtitle", text.subtitle, "--body", text.body]
         try? task.run()
+    }
+
+    private func dayKey(back: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Calendar.current.date(byAdding: .day, value: -back, to: Date()) ?? Date())
+    }
+
+    /// Оценки прошлых дней (без сегодня), от старого к новому: для сравнения в итоге.
+    private func pastScores() -> [(day: String, score: Int)] {
+        History.load().filter { $0.day != DayStats.today() }.sorted { $0.day < $1.day }.compactMap { day in
+            Insights.score(DaySummary(day)).map { (day.day, $0) }
+        }
     }
 
     // MARK: поповер и меню

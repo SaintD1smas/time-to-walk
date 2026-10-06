@@ -41,6 +41,7 @@ func runNotify() -> Never {
     resultPath = argument("--result")
     let title = argument("--title") ?? "Час пройтись"
     let body = argument("--body") ?? ""
+    let subtitle = argument("--subtitle") ?? ""
     let mayPrompt = has("--prompt")
     let statusOnly = has("--status")
 
@@ -54,6 +55,7 @@ func runNotify() -> Never {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        if !subtitle.isEmpty { content.subtitle = subtitle }
         content.sound = UNNotificationSound(named: UNNotificationSoundName("Glass.aiff"))
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         center.add(request) { error in
