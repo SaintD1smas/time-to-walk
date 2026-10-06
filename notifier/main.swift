@@ -10,6 +10,8 @@ if let directory = argument("--make-icon") {
     exit(0)
 } else if let file = argument("--snapshot-settings") {
     snapshotSettings(to: file)
+} else if has("--print-summary") {
+    printSummary()
 } else if has("--selftest-insights") {
     selftestInsights()
 } else if let file = argument("--snapshot-camera") {

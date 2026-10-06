@@ -273,13 +273,32 @@ enum Insights {
         return Array((tips.isEmpty ? [Tip(kind: .good, text: "Тиждень рівний, без провалів. Так тримати.")] : tips).prefix(3))
     }
 
-    /// Текст вечірнього підсумку для сповіщення: заголовок і одна головна порада.
-    static func summaryNotification(_ stats: DayStats, settings: Settings) -> (title: String, body: String)? {
-        guard let score = score(DaySummary(stats)) else { return nil }
+    /// Вечірній підсумок для сповіщення: заголовок з оцінкою, підзаголовок (вердикт і порівняння з учора) і тіло:
+    /// рядок із числами дня та до двох головних порад на завтра.
+    static func summaryNotification(_ stats: DayStats, settings: Settings, past: [(day: String, score: Int)] = [],
+                                    yesterday: String = "") -> (title: String, subtitle: String, body: String)? {
+        let d = DaySummary(stats)
+        guard let score = score(d) else { return nil }
+        var subtitle = verdict(score).title
+        if let versus = comparison(score: score, past: past, yesterday: yesterday) { subtitle += " · " + versus.lowercased() }
+        let facts = "Сиділи \(spanText(Double(d.sittingMin * 60))) · перерв \(d.breaks) з \(Int(settings.goalBreaks)) · без перерви до \(spanText(Double(d.longestMin * 60)))"
         let tips = dayTips(stats, settings: settings)
-        let main = tips.first(where: { $0.kind == .warn }) ?? tips.first
-        return ("Підсумок дня: \(score) із 100", main?.text ?? Insights.verdict(score).title)
+        let main = (tips.filter { $0.kind == .warn } + tips.filter { $0.kind != .warn }).prefix(2).map { "→ " + $0.text }
+        return ("Підсумок дня: \(score) із 100", subtitle, ([facts] + main).joined(separator: "\n"))
     }
+}
+
+/// Печатает вечерний итог по настоящим данным (--print-summary): чтобы увидеть его текст, не дожидаясь вечера.
+func printSummary() -> Never {
+    let past = History.load().filter { $0.day != DayStats.today() }.sorted { $0.day < $1.day }.compactMap { day in
+        Insights.score(DaySummary(day)).map { (day.day, $0) }
+    }
+    guard let text = Insights.summaryNotification(DayStats.load(), settings: Settings.load(), past: past, yesterday: "") else {
+        print("мало даних для підсумку")
+        exit(1)
+    }
+    print(text.title); print(text.subtitle); print(text.body)
+    exit(0)
 }
 
 // MARK: самопроверка
@@ -362,7 +381,10 @@ func selftestInsights() -> Never {
     check(Insights.pointsWord(1) == "бал" && Insights.pointsWord(3) == "бали" && Insights.pointsWord(11) == "балів", "склонение")
 
     let notification = Insights.summaryNotification(lazy, settings: settings)
-    check(notification?.title.hasPrefix("Підсумок дня:") == true && notification?.body.isEmpty == false, "текст вечернего итога")
+    check(notification?.title.hasPrefix("Підсумок дня:") == true && notification?.body.contains("перерв 0 з 2") == true
+          && notification?.body.contains("→") == true && notification?.subtitle.isEmpty == false, "текст вечернего итога: числа и советы")
+    let versus = Insights.summaryNotification(lazy, settings: settings, past: [("2025-12-31", 60)], yesterday: "2025-12-31")
+    check(versus?.subtitle.contains("гірше") == true, "в подзаголовке сравнение со вчера")
     check(Insights.summaryNotification(few, settings: settings) == nil, "без данных итога нет")
 
     let week = [("пн", Optional(tidy)), ("вт", Optional(lazy)), ("ср", Optional(tidy)), ("чт", Optional(tidy)), ("пт", Optional(tidy))]
