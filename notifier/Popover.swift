@@ -18,11 +18,6 @@ func spanText(_ seconds: Double) -> String {
     return minutes >= 60 ? "\(minutes / 60) год \(minutes % 60) хв" : "\(minutes) хв"
 }
 
-private func minutesLeftToday() -> Int {
-    let end = Calendar.current.startOfDay(for: Date()).addingTimeInterval(86400)
-    return max(1, Int(end.timeIntervalSinceNow / 60))
-}
-
 enum Palette {
     static let blue = Color(red: 0.25, green: 0.52, blue: 1.0)
     static let orange = Color(red: 0.93, green: 0.40, blue: 0.16)
@@ -40,6 +35,7 @@ struct EngineState {
     var away: Double?
     var progress = 0.0
     var minAway = 60.0
+    var calibration: (status: String, left: Int, normal: Int, close: Int)?  // замер привычной посадки
     var seen = false
     var typing = false
     var quiet = false
@@ -50,6 +46,7 @@ struct EngineState {
     var distance: Int?
     var breaks = 0
     var camera = false
+    var suspended = false  // экран погашен или заблокирован: камера закрыта
 
     /// Вы встали по-настоящему: отлучка уже идёт в зачёт перерыва. Взгляд в сторону на несколько секунд это не считается,
     /// иначе кольцо мигало бы зелёным при каждой потере лица в кадре. Когда пора пройтись, засчитываем с первой секунды.
@@ -68,6 +65,9 @@ struct EngineState {
         away = s["away_s"] as? Double
         progress = (s["progress_s"] as? Double) ?? 0
         minAway = (s["min_away_s"] as? Double) ?? 60
+        if let c = s["calibration"] as? [String: Any], let status = c["status"] as? String {
+            calibration = (status, Int((c["left"] as? Double) ?? 0), Int((c["normal_cm"] as? Double) ?? 0), Int((c["close_cm"] as? Double) ?? 0))
+        }
         seen = (s["seen"] as? Bool) ?? false
         typing = (s["typing"] as? Bool) ?? false
         quiet = (s["quiet"] as? Bool) ?? false
@@ -78,6 +78,7 @@ struct EngineState {
         distance = (s["distance_cm"] as? Double).map { Int($0) }
         breaks = Int((s["breaks"] as? Double) ?? 0)
         camera = (s["camera"] as? Bool) ?? false
+        suspended = (s["suspended"] as? Bool) ?? false
     }
 }
 
@@ -138,6 +139,7 @@ struct DayStats: Codable {
 
 final class HostModel: ObservableObject {
     @Published var state = EngineState()
+    @Published var goal = Settings.load().goalBreaks  // цель на день: сколько перерв
     @Published var stats = DayStats.load()
     @Published var loginEnabled = false
     @Published var problem: String?
@@ -181,7 +183,6 @@ final class HostModel: ObservableObject {
 }
 
 struct PopoverActions {
-    var pause: (Int) -> Void
     var resume: () -> Void
     var walk: () -> Void
     var settings: () -> Void
@@ -231,7 +232,12 @@ struct RingDisplay {
     init(_ s: EngineState) {
         let sitting = s.sitting ?? 0
         let ratio = min(1, sitting / max(s.limit, 1))
-        if s.paused {
+        if s.suspended {
+            symbol = "moon.zzz"
+            big = "Сон"
+            caption = "камеру закрито, поки екран вимкнений"
+            fraction = ratio
+        } else if s.paused {
             symbol = "pause.fill"
             big = "Пауза"
             caption = s.pausedUntil.map { "до " + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? ""
@@ -358,29 +364,14 @@ extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
+/// Паузы из интерфейса убраны (чтобы не было соблазна). Плитка нужна лишь затем, чтобы снять уже идущую паузу.
 struct PauseTile: View {
-    let state: EngineState
     let actions: PopoverActions
-
-    private func quick(_ title: String, _ minutes: Int) -> some View {
-        Button { actions.pause(minutes) } label: { Text(title) }.buttonStyle(TileButtonStyle())
-    }
 
     var body: some View {
         Tile {
-            if state.paused {
-                Button { actions.resume() } label: { Label("Продовжити", systemImage: "play.fill") }
-                    .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Пауза", systemImage: "pause.circle").font(.footnote).foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        quick("15 хв", 15)
-                        quick("1 год", 60)
-                        quick("До завтра", minutesLeftToday())
-                    }
-                }
-            }
+            Button { actions.resume() } label: { Label("Продовжити", systemImage: "play.fill") }
+                .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
         }
     }
 }
@@ -499,12 +490,13 @@ struct StatTile: View {
 
 struct StatsTiles: View {
     let stats: DayStats
+    var goal = 0.0
 
     var body: some View {
         HStack(spacing: 8) {
-            StatTile(icon: "figure.walk", title: "Перерви", value: "\(stats.breaks)", caption: "зараховано")
+            StatTile(icon: "figure.walk", title: "Перерви", value: "\(stats.breaks)", caption: goal > 0 ? (Double(stats.breaks) >= goal ? "мету виконано" : "мета: \(Int(goal))") : "зараховано")
             StatTile(icon: "clock", title: "Сидіння", value: spanText(stats.sitting), caption: "за сьогодні")
-            StatTile(icon: "timer", title: "Рекорд", value: spanText(stats.longest), caption: "без перерви")
+            StatTile(icon: "timer", title: "Рекорд", value: spanText(Double(DaySummary(stats).longestMin * 60)), caption: "без перерви")
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -552,10 +544,10 @@ struct PopoverView: View {
                 RingView(display: RingDisplay(model.state))
                 StatusPill(state: model.state)
                 if model.state.overdue && model.state.away == nil { NowTile(state: model.state, walk: actions.walk) }
-                PauseTile(state: model.state, actions: actions)
+                if model.state.paused { PauseTile(actions: actions) }
             }
             DayChart(timeline: model.stats.timeline, onDetails: actions.stats)
-            StatsTiles(stats: model.stats)
+            StatsTiles(stats: model.stats, goal: model.goal)
         }
         .padding(16)
         .frame(width: 320)
@@ -567,7 +559,7 @@ struct PopoverView: View {
 func snapshotPopover(to base: String) -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let actions = PopoverActions(pause: { _ in }, resume: {}, walk: {}, settings: {}, stats: {}, openCamera: {})
+    let actions = PopoverActions(resume: {}, walk: {}, settings: {}, stats: {}, openCamera: {})
 
     func state(_ patch: (inout EngineState) -> Void) -> EngineState {
         var s = EngineState()

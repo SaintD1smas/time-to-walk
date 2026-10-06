@@ -13,6 +13,12 @@ struct Settings: Codable, Equatable {
     var showCard = true
     var detectCalls = true
     var screen = "cursor"   // cursor: где курсор, main: основной
+    var closeWarn = true    // предупреждать, что вы близко к экрану
+    var closeCm = 45.0      // ближе стольких сантиметров до камеры
+    var normalCm = 0.0      // замеренная привычная посадка (0: ещё не мерили)
+    var goalBreaks = 6.0    // цель на день: сколько перерв зачесть (только для приложения, движку не нужна)
+    var summaryOn = true    // вечером прислать итог дня уведомлением
+    var summaryHour = 18.0  // во сколько
 
     init() {}
 
@@ -29,6 +35,12 @@ struct Settings: Codable, Equatable {
         showCard = try c.decodeIfPresent(Bool.self, forKey: .showCard) ?? d.showCard
         detectCalls = try c.decodeIfPresent(Bool.self, forKey: .detectCalls) ?? d.detectCalls
         screen = try c.decodeIfPresent(String.self, forKey: .screen) ?? d.screen
+        goalBreaks = try c.decodeIfPresent(Double.self, forKey: .goalBreaks) ?? d.goalBreaks
+        closeWarn = try c.decodeIfPresent(Bool.self, forKey: .closeWarn) ?? d.closeWarn
+        closeCm = try c.decodeIfPresent(Double.self, forKey: .closeCm) ?? d.closeCm
+        normalCm = try c.decodeIfPresent(Double.self, forKey: .normalCm) ?? d.normalCm
+        summaryOn = try c.decodeIfPresent(Bool.self, forKey: .summaryOn) ?? d.summaryOn
+        summaryHour = try c.decodeIfPresent(Double.self, forKey: .summaryHour) ?? d.summaryHour
     }
 
     static func load() -> Settings {
@@ -49,7 +61,8 @@ struct Settings: Codable, Equatable {
         func g(_ value: Double) -> String { String(format: "%g", value) }
         return ["set limit \(g(limit))", "set break_min \(g(breakMin))", "set remind_every \(g(remindEvery))",
                 "set after_call \(g(afterCall))", "set desk_cm \(g(deskCm))", "set grow_after \(g(growAfter))",
-                "set card \(showCard ? 1 : 0)", "set screen \(screen)", "set detect_calls \(detectCalls ? 1 : 0)"]
+                "set card \(showCard ? 1 : 0)", "set screen \(screen)", "set detect_calls \(detectCalls ? 1 : 0)",
+                "set close_warn \(closeWarn ? 1 : 0)", "set close_cm \(g(closeCm))"]
     }
 
     /// Флаги движка при запуске.
@@ -57,9 +70,10 @@ struct Settings: Codable, Equatable {
         func g(_ value: Double) -> String { String(format: "%g", value) }
         var args = ["--limit", g(limit), "--break-min", g(breakMin), "--remind-every", g(remindEvery),
                     "--after-call", g(afterCall), "--desk-cm", g(deskCm), "--grow-after", g(growAfter),
-                    "--screen", screen]
+                    "--screen", screen, "--close-cm", g(closeCm)]
         if !showCard { args.append("--no-card") }
         if !detectCalls { args.append("--no-call-detect") }
+        if !closeWarn { args.append("--no-close-warn") }
         return args
     }
 }
@@ -79,6 +93,8 @@ final class SettingsModel: ObservableObject {
 struct SettingsActions {
     var toggleLogin: () -> Void
     var openLog: () -> Void
+    var calibrate: () -> Void
+    var showCamera: () -> Void
     var preview: () -> Void
 }
 
@@ -91,6 +107,7 @@ private struct StepperPill: View {
     let step: Double
     let unit: String
     var zeroText: String?
+    var tight = false  // единица без пробела: «18:00»
 
     private func button(_ symbol: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -104,7 +121,7 @@ private struct StepperPill: View {
     var body: some View {
         HStack(spacing: 0) {
             button("minus", enabled: value > range.lowerBound) { value = max(range.lowerBound, value - step) }
-            Text(value == 0 && zeroText != nil ? zeroText! : "\(Int(value)) \(unit)")
+            Text(value == 0 && zeroText != nil ? zeroText! : "\(Int(value))\(tight ? "" : " ")\(unit)")
                 .font(.callout.weight(.semibold))
                 .monospacedDigit()
                 .frame(minWidth: 64)
@@ -235,6 +252,28 @@ struct SettingsView: View {
             : ("Зараз ~\(now) см: це вже далі за межу, не за столом", Palette.orange)
     }
 
+    /// Замер звичної посадки: камера бачить вас збоку (ноутбук стоїть не перед вами), тому поріг краще рахувати від вашої норми.
+    private var calibrationRow: some View {
+        let calibration = host.state.calibration
+        let running = calibration?.status == "running"
+        let detail: String
+        if running {
+            detail = "Сидьте як зазвичай і дивіться на монітор: ще \(calibration?.left ?? 0) с"
+        } else if calibration?.status == "failed" {
+            detail = "Не вийшло: камера вас майже не бачила. Спробуйте ще раз"
+        } else if model.settings.normalCm > 0 {
+            detail = "Ваша норма ~\(Int(model.settings.normalCm)) см, поріг ставиться на чверть ближче"
+        } else {
+            detail = "Камера бачить вас збоку, тож краще виміряти вашу звичну відстань"
+        }
+        return SettingRow("Звична посадка", detail) {
+            Button { actions.calibrate() } label: { Text(running ? "Вимірюю…" : "Виміряти") }
+                .buttonStyle(TileButtonStyle())
+                .frame(width: 110)
+                .disabled(running)
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
@@ -251,6 +290,10 @@ struct SettingsView: View {
                     Rule()
                     SettingRow("Нагадувати знову", "Якщо картку ігнорують, повтор і звук кожні") {
                         StepperPill(value: $model.settings.remindEvery, range: 1...30, step: 1, unit: "хв")
+                    }
+                    Rule()
+                    SettingRow("Мета на день", "Скільки перерв хочете зарахувати") {
+                        StepperPill(value: $model.settings.goalBreaks, range: 1...20, step: 1, unit: "перерв")
                     }
                 }
                 SettingsGroup("Картка", icon: "rectangle.on.rectangle") {
@@ -284,6 +327,19 @@ struct SettingsView: View {
                         Text(distanceLine.text).font(.caption).foregroundStyle(.secondary)
                     }
                     Rule()
+                    SettingRow("Попереджати, коли близько", "Спокійна підказка, якщо ви надто близько до екрана") {
+                        Toggle("", isOn: $model.settings.closeWarn).labelsHidden().toggleStyle(.switch)
+                    }
+                    if model.settings.closeWarn {
+                        SettingRow("Ближче за", "Через 10 с поспіль, не частіше за раз на 5 хв") {
+                            StepperPill(value: $model.settings.closeCm, range: 25...80, step: 5, unit: "см")
+                        }
+                        calibrationRow
+                    }
+                    Rule()
+                    Button { actions.showCamera() } label: { Label("Що бачить камера", systemImage: "eye") }
+                        .buttonStyle(TileButtonStyle())
+                    Rule()
                     SettingRow("Мовчати під час дзвінків", "Якщо мікрофон зайнятий, нагадування чекає") {
                         Toggle("", isOn: $model.settings.detectCalls).labelsHidden().toggleStyle(.switch)
                     }
@@ -293,6 +349,15 @@ struct SettingsView: View {
                     }
                 }
                 SettingsGroup("Програма", icon: "gearshape") {
+                    SettingRow("Підсумок дня", "Увечері сповіщення з оцінкою й порадою") {
+                        Toggle("", isOn: $model.settings.summaryOn).labelsHidden().toggleStyle(.switch)
+                    }
+                    if model.settings.summaryOn {
+                        SettingRow("О котрій годині", "Якщо застосунок тоді працює") {
+                            StepperPill(value: $model.settings.summaryHour, range: 12...23, step: 1, unit: ":00", tight: true)
+                        }
+                    }
+                    Rule()
                     SettingRow("Запускати під час входу", "Значок з’являтиметься в рядку меню сам") {
                         Toggle("", isOn: Binding(get: { model.loginEnabled }, set: { _ in actions.toggleLogin() }))
                             .labelsHidden().toggleStyle(.switch)
@@ -331,7 +396,7 @@ final class SettingsWindow {
         window.isReleasedWhenClosed = false
         // Весь список ~890 пт; на низком экране окно ниже, и список прокручивается.
         let available = (NSScreen.main?.visibleFrame.height ?? 800) - 70
-        window.setContentSize(NSSize(width: 460, height: height ?? min(890, available)))
+        window.setContentSize(NSSize(width: 460, height: height ?? min(1010, available)))
         window.center()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -352,7 +417,7 @@ func snapshotSettings(to path: String) -> Never {
     state.distance = 78
     host.state = state
     controller.show(model: SettingsModel(settings: Settings(), loginEnabled: true, onChange: { _ in }), host: host,
-                    actions: SettingsActions(toggleLogin: {}, openLog: {}, preview: {}), height: 1060)
+                    actions: SettingsActions(toggleLogin: {}, openLog: {}, calibrate: {}, showCamera: {}, preview: {}), height: 1060)
     RunLoop.current.run(until: Date().addingTimeInterval(0.8))  // дать SwiftUI дорисоваться
     guard let window = controller.window, let view = window.contentView else { exit(1) }
     print("окно настроек: \(Int(window.frame.width))x\(Int(window.frame.height)) pt, содержимое \(Int(view.bounds.width))x\(Int(view.bounds.height))")

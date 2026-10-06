@@ -12,6 +12,8 @@ if let directory = argument("--make-icon") {
     snapshotSettings(to: file)
 } else if has("--selftest-insights") {
     selftestInsights()
+} else if let file = argument("--snapshot-camera") {
+    snapshotCamera(to: file)
 } else if let file = argument("--snapshot-stats") {
     snapshotStats(to: file)
 } else if let base = argument("--snapshot-popover") {
