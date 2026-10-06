@@ -503,7 +503,7 @@ struct StatsTiles: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            StatTile(icon: "figure.walk", title: "Перерви", value: "\(stats.breaks)", caption: goal > 0 ? (Double(stats.breaks) >= goal ? "мету виконано" : "мета: \(Int(goal))") : "зараховано")
+            StatTile(icon: "figure.walk", title: "Перерви", value: "\(stats.breaks)", caption: goal > 0 ? (Double(stats.breaks) >= goal ? "мета ✓" : "мета: \(Int(goal))") : "зараховано")
             StatTile(icon: "clock", title: "Сидіння", value: spanText(stats.sitting), caption: "за сьогодні")
             StatTile(icon: "timer", title: "Рекорд", value: spanText(Double(DaySummary(stats).longestMin * 60)), caption: "без перерви")
         }
