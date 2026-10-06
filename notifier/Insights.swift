@@ -273,18 +273,38 @@ enum Insights {
         return Array((tips.isEmpty ? [Tip(kind: .good, text: "Тиждень рівний, без провалів. Так тримати.")] : tips).prefix(3))
     }
 
-    /// Вечірній підсумок для сповіщення: заголовок з оцінкою, підзаголовок (вердикт і порівняння з учора) і тіло:
-    /// рядок із числами дня та до двох головних порад на завтра.
+    /// Коротко для баннера: «3 год» вместо «3 год 0 хв».
+    static func compactSpan(_ minutes: Int) -> String {
+        minutes >= 60 && minutes % 60 == 0 ? "\(minutes / 60) год" : spanText(Double(minutes * 60))
+    }
+
+    static func breaksWord(_ n: Int) -> String {
+        n % 10 == 1 && n % 100 != 11 ? "перерву" : (2...4).contains(n % 10) && !(12...14).contains(n % 100) ? "перерви" : "перерв"
+    }
+
+    /// Вечірній підсумок для сповіщення. Баннер macOS показує лише три рядки тіла й обрізає довгі рядки, тому все коротке:
+    /// заголовок з оцінкою, підзаголовок (вердикт і стрілка порівняння з минулим днем), рядок чисел і до двох порад.
     static func summaryNotification(_ stats: DayStats, settings: Settings, past: [(day: String, score: Int)] = [],
                                     yesterday: String = "") -> (title: String, subtitle: String, body: String)? {
         let d = DaySummary(stats)
         guard let score = score(d) else { return nil }
         var subtitle = verdict(score).title
-        if let versus = comparison(score: score, past: past, yesterday: yesterday) { subtitle += " · " + versus.lowercased() }
-        let facts = "Сиділи \(spanText(Double(d.sittingMin * 60))) · перерв \(d.breaks) з \(Int(settings.goalBreaks)) · без перерви до \(spanText(Double(d.longestMin * 60)))"
-        let tips = dayTips(stats, settings: settings)
-        let main = (tips.filter { $0.kind == .warn } + tips.filter { $0.kind != .warn }).prefix(2).map { "→ " + $0.text }
-        return ("Підсумок дня: \(score) із 100", subtitle, ([facts] + main).joined(separator: "\n"))
+        if let last = past.last {
+            let delta = score - last.score
+            let when = last.day == yesterday ? "вчора" : "минулого дня"
+            if past.count >= 2, score > past.map(\.score).max()! { subtitle += " · рекорд тижня" }
+            else if abs(delta) <= 2 { subtitle += " · як \(when)" }
+            else { subtitle += " · \(delta > 0 ? "↑" : "↓")\(abs(delta)) проти \(when == "вчора" ? "вчора" : "минулого") " + (when == "вчора" ? "" : "дня") }
+        }
+        let facts = "\(compactSpan(d.sittingMin)) · перерв \(d.breaks)/\(Int(settings.goalBreaks)) · рекорд \(compactSpan(d.longestMin))"
+        var lines: [String] = []
+        let expected = expectedBreaks(d)
+        if d.breaks < expected { lines.append("→ Додайте ще \(expected - d.breaks) \(breaksWord(expected - d.breaks))") }
+        if d.longestMin > bout * 3 / 2 { lines.append("→ Не сидіть довше ~30 хв поспіль") }
+        if d.tracksOverdue && d.overdueMin >= 10 { lines.append("→ Вставайте одразу за карткою") }
+        if d.sittingMin > 480 { lines.append("→ Завтра закінчіть раніше") }
+        if lines.isEmpty { lines = ["→ Так тримати"] }
+        return ("Підсумок дня: \(score) із 100", subtitle.trimmingCharacters(in: .whitespaces), ([facts] + lines.prefix(2)).joined(separator: "\n"))
     }
 }
 
@@ -381,10 +401,11 @@ func selftestInsights() -> Never {
     check(Insights.pointsWord(1) == "бал" && Insights.pointsWord(3) == "бали" && Insights.pointsWord(11) == "балів", "склонение")
 
     let notification = Insights.summaryNotification(lazy, settings: settings)
-    check(notification?.title.hasPrefix("Підсумок дня:") == true && notification?.body.contains("перерв 0 з 2") == true
+    check(notification?.title.hasPrefix("Підсумок дня:") == true && notification?.body.contains("перерв 0/2") == true
           && notification?.body.contains("→") == true && notification?.subtitle.isEmpty == false, "текст вечернего итога: числа и советы")
+    check((notification?.body.split(separator: "\n").count ?? 9) <= 3, "в баннер помещаются три строки")
     let versus = Insights.summaryNotification(lazy, settings: settings, past: [("2025-12-31", 60)], yesterday: "2025-12-31")
-    check(versus?.subtitle.contains("гірше") == true, "в подзаголовке сравнение со вчера")
+    check(versus?.subtitle.contains("↓") == true && versus?.subtitle.contains("вчора") == true, "в подзаголовке стрелка и сравнение со вчера")
     check(Insights.summaryNotification(few, settings: settings) == nil, "без данных итога нет")
 
     let week = [("пн", Optional(tidy)), ("вт", Optional(lazy)), ("ср", Optional(tidy)), ("чт", Optional(tidy)), ("пт", Optional(tidy))]
