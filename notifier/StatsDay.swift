@@ -95,6 +95,7 @@ private struct ScoreTile: View {
     let note: String
     var comparison: String?
     var parts: [ScorePart] = []
+    @State private var showSources = false
     @State private var expanded = ProcessInfo.processInfo.environment["PORA_SNAPSHOT_EXPAND"] != nil  // для снимков вёрстки
 
     var body: some View {
@@ -142,18 +143,24 @@ private struct ScoreTile: View {
                             }
                         }
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("На чому це засновано").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
-                        ForEach(Array(Insights.sources.enumerated()), id: \.offset) { _, source in
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(source.title).font(.caption.weight(.semibold))
-                                Text(source.note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            }
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { showSources.toggle() } } label: {
+                        HStack(spacing: 4) {
+                            Text("На чому це засновано").font(.caption.weight(.semibold))
+                            Image(systemName: showSources ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold))
+                            Spacer()
                         }
-                        Text("Це орієнтири з досліджень, а не медична порада чи діагноз. Точного «безпечного» порога ВООЗ не називає.")
-                            .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                        .foregroundStyle(.secondary)
                     }
-                    .transition(.opacity)
+                    .buttonStyle(.plain)
+                    if showSources {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(Array(Insights.sources.enumerated()), id: \.offset) { _, source in
+                                (Text(source.title + ": ").font(.caption2.weight(.semibold)) + Text(source.note).font(.caption2))
+                                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Text("Орієнтири з досліджень, а не медична порада.").font(.caption2).foregroundStyle(.tertiary)
+                        }
+                    }
                 }
             }
         }
