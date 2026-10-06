@@ -1,1 +1,183 @@
-# claude
+# Time to walk (Час пройтись)
+
+**English** · [Українська](README.uk.md)
+
+Watches through your MacBook camera how long you sit at the desk without a break and, if you overstay,
+puts an orange card in the corner of the screen: above your windows, impossible to swipe away, it says whether the
+program sees you at the desk, turns green the moment it decides you got up, grows a little if you ignore it and
+disappears by itself once the break is counted (a sound plays at every reminder). Stays silent during calls. The
+interface is in Ukrainian.
+
+Author: [SaintD1smas](https://github.com/SaintD1smas)
+
+Presence detection is not written from scratch: it uses [Step-Away](https://github.com/Tarun5v/Step-Away) (MIT),
+which provides the camera, face detection via MediaPipe and smoothing over several frames. Its code lives in
+`vendor/step_away/` unmodified. Everything else (sitting time, calls, reminders) is in `sit_reminder.py`.
+Unlike Step-Away itself, there is no screen locking, full-screen overlays, water tracking or 20-20-20 rule:
+only a gentle reminder.
+
+> **Do not run `vendor/step_away/main.py` directly.** It is the original Step-Away and locks your screen when you
+> step away.
+
+## Status
+
+- **Works now:** a menu bar app installed in `/Applications` (an icon with a sitting ring; a click opens a popover with
+  a big ring timer, what the program sees, what to do now, a chart of the day and today's numbers; a
+  right click gives a plain menu; settings and launch at login) on top of the engine in `sit_reminder.py`, which can also run from the
+  terminal. Sitting timer with pause and cumulative breaks, the corner card (growing, with a break idea and progress)
+  and a sound at every repeat, how far you sit from the camera, silence during calls, camera restart if it drops. The logic is covered by tests, and the live camera,
+  notifications, the card and call detection were checked on one MacBook (M3, macOS 15); `--doctor` checks the same on
+  yours.
+- **Designed, not implemented yet:** a snooze budget for the card, configurable texts, weekly statistics. Interactive mock:
+  [`docs/design/pora-proyti-makety.html`](docs/design/pora-proyti-makety.html) (open in a browser, network needed
+  for fonts and the diagram).
+
+## Install
+
+You need **Python 3.10–3.12** (MediaPipe 0.10.21 does not install on 3.13) and a Mac (Apple Silicon or Intel, macOS 12+).
+
+```bash
+python3.12 -m venv .venv          # no 3.12? brew install python@3.12
+source .venv/bin/activate
+pip install -r requirements.txt   # about 0.9 GB: MediaPipe pulls in JAX
+./notifier/build.sh --install     # builds "Час пройтись.app", puts it into /Applications and starts it (needs Xcode or xcode-select --install)
+```
+
+**The app.** `Час пройтись.app` lives in `/Applications` and in the menu bar (no Dock icon). The icon is a ring that fills
+as you sit, with the minutes next to it. A click opens the popover: the ring with the time, what the program sees
+("Бачу вас за столом · 78 см"), when it is time to walk an idea and the *Іду гуляти* button (absences from 5 seconds
+count as rest while you walk), a chart of the day (there are deliberately no pause buttons: they were too tempting to press) and today's numbers
+(breaks, sitting, longest session). The gear opens *Налаштування* directly (times, distance to the desk, the card, which screen it
+is shown on, launch at login, the log, quit); changes apply at once, without a restart, and the sitting timer keeps running. A right click on the icon shows a plain menu. A quiet *Докладніше* link under the day chart (or *Статистика за день…* in the menu) opens the statistics window: a day score based on research thresholds (a break about every 30 min, sitting stretches over 30 min, total sitting vs 6 h; the sources are listed in the window; guidance, not medical advice), tips for tomorrow, hourly bars, the score breakdown (tap the score), comparison with yesterday, tips with one-tap fixes (for example a shorter limit), a daily goal of breaks (shown in the popover too), and a week view built from `history.json` (30 days kept; only minute-level numbers, never frames). In the evening (18:00 by default, changeable in settings) a notification brings the day score and the main tip. On the first
+launch macOS asks for camera access for the app itself (not for Terminal) and for notifications. The engine (Python and
+the 1 GB MediaPipe environment) stays in the project folder: the app starts it and restarts it if it stops. If you
+move the folder, run `./notifier/build.sh --install` from the new place. Logs: `~/Library/Logs/Час пройтись/engine.log`.
+`./notifier/build.sh` without `--install` only builds into `notifier/.build/`, which is enough for the card and
+notifications when you run the program from the terminal.
+
+The same app draws the card and sends notifications. Why a separate app: on macOS 15 notifications sent through `osascript` come from Script Editor, which macOS cannot ask
+for permission, so they are silently never shown (and `osascript` still reports success). The small app has its own
+name: the first `python sit_reminder.py --test-notify` shows the standard *Allow notifications?* prompt, and afterwards
+"Час пройтись" is listed in *System Settings → Notifications*. Without the app the program falls back to `osascript`
+and `--doctor` says so. Or double-click `start.command` to run the program from Terminal.
+
+## Run
+
+```bash
+python sit_reminder.py --doctor        # camera, model, face, notifications, microphone
+python sit_reminder.py --test-notify   # check that the notification is visible
+python sit_reminder.py                 # work: remind after 45 minutes of sitting
+python sit_reminder.py --version
+```
+
+On first run macOS asks for camera access for your terminal. If it does not:
+*System Settings → Privacy & Security → Camera*, enable your terminal.
+
+Run `--doctor` first, sitting where you usually sit. It shows whether frames arrive (if the wrong camera starts,
+e.g. an iPhone, add `--camera 1`), whether your face is found, how much of the frame width it takes and roughly how
+far from the camera you are (and whether that still counts as "at the desk"), whether the notification arrived (if the
+system refused it, a window appears), whether the card shows (for 3 seconds in the top-right corner), and whether the
+microphone is busy (join a call and run it again: it should say busy).
+
+The terminal shows a status line: `Сидите: 32:10 | до нагадування: 12:50 | перерва: 02:30 із 05:00`. While a face is
+seen it ends with the rough distance: `| до камери ~75 см`.
+From the terminal the program runs while the window is open; the menu bar app keeps it running (and can start at login).
+
+## Options
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--limit MIN` | 45 | how many minutes you may sit in a row |
+| `--break-min MIN` | 5 | minutes away from the desk needed for a break |
+| `--break-window MIN` | 15 | window in which absences add up to one break; 0: one continuous break needed |
+| `--remind-every MIN` | 5 | how often to repeat the reminder while you keep sitting |
+| `--after-call MIN` | 2 | how long to stay silent after a call |
+| `--no-call-detect` | off | do not stay silent on calls (if the microphone is busy all day) |
+| `--camera N` | 0 | camera index |
+| `--json`, `--control-stdin` | off | for the menu bar app: events and state as JSON lines, commands `pause [min]`, `resume`, `walk`, `set <key> <value>` (`limit`, `break_min`, `remind_every`, `after_call`, `desk_cm`, `grow_after`, `card`, `screen`, `detect_calls`, `close_cm`, `close_warn`), `calibrate` (measure the usual sitting distance for 10 s and set the close-warning threshold to 3/4 of it), `camview on|off` (stream live frames with face boxes to the *Що бачить камера* window; the camera checks every 0.4 s while it is open, the presence verdict keeps its usual pace), `suspend` / `wake` (the host reports screen off, lock or sleep: the engine closes the camera so the indicator goes out; the unobserved time counts as a break unless the stand-up card was up, you were not seen leaving and it lasted under 30 min), `preview` (a sample card), `quit` on stdin |
+| `--desk-cm CM` | 130 | farther from the camera than this (estimated from the face size) you do not count as being at the desk |
+| `--grow-after MIN` | 10 | the card grows after this many minutes of being ignored, and once more after the same time; 0: never |
+| `--no-card` | off | no card, only notifications |
+| `--close-cm`, `--no-close-warn` | 45 | warn with a small blue card when you stay closer than this to the camera (estimated from face size) for 10 s; at most once per 5 min; silent during the stand-up card and calls |
+| `--debug` | off | print every camera check; frames are saved to `.debug_frames/` |
+
+Quick demo: `python sit_reminder.py --limit 0.5 --break-min 0.3 --remind-every 0.2` (reminder in 30 seconds).
+
+## How it works
+
+- **You are at the desk** if the camera sees a face closer than `--desk-cm` or you recently touched the keyboard or
+  mouse. The camera stays open and looks every 3 seconds (the indicator is on). The verdict uses several recent frames
+  to avoid flicker.
+- **Sitting timer** counts time at the desk. An absence longer than a minute pauses it; a shorter one (looking down,
+  leaning over) does not count as an absence.
+- **A break** is counted when absences (each at least a minute) over the last 15 minutes add up to 5 minutes. Leave for
+  3 minutes, return, leave for 2 more ten minutes later: break counted, timer reset. One 5-minute break works the same
+  way. If the laptop slept, that time counts as an absence.
+- **Reminder.** After 45 minutes an orange card (320 pt wide) appears in the top-right corner of every display. It stays
+  above your windows, clicks pass through it (so it does not block work, but cannot be dismissed either), it fades when
+  the mouse comes close and is not captured by screen recording or sharing. It says what to do (an idea for the break)
+  and what the program sees right now: "● Бачу вас за столом", "○ Не бачу вас… перевіряю" (the last camera check found
+  no face, updates within ~3 seconds) or "● Бачу, що ви працюєте" (keyboard or mouse). The moment the program decides
+  you got up the card turns green ("Перерва йде") and shows the break progress; if you come back early it turns orange
+  again with what you have gained, or says that an absence shorter than a minute does not count. It plays a sound at
+  every repeat (every 5 minutes) and gets a bit bigger the longer it is ignored. It disappears by itself when the break
+  is counted, and is hidden during calls. If the program hangs, the card closes after 2 minutes. `--no-card` switches
+  it off.
+- **If the camera drops** (sleep, unplugged) the program retries after 5, 10, 20 seconds up to a minute, and the timer
+  keeps going. If the camera never worked, the program exits and says why.
+- **If the card cannot be shown** (the notifier app is not built), a macOS notification is used instead, and a window
+  if the system refuses even that.
+
+## Calls
+
+While another app holds the microphone the program stays silent, and for 2 more minutes afterwards (so you can write
+up the notes). The reminder is not lost: if the limit has passed, it arrives right after the silence. Call time counts
+as sitting.
+
+The microphone is detected via CoreAudio (is the default input device running anywhere). It catches Zoom, Google Meet
+in a browser, Teams, Slack Huddle and FaceTime. What it misses or gets wrong:
+
+- a listen-only webinar with no microphone and a call on another device are not detected;
+- if the microphone is busy all day (voice channel, dictation) you will get no reminders at all: use `--no-call-detect`;
+- screen sharing without a call and in-person meetings are not detected: stop the program (Ctrl+C).
+
+This part was written without access to a Mac and is tested only with a fake microphone. Check it on day one: join a
+call and run `python sit_reminder.py --doctor`.
+
+## Limitations
+
+- **Distance to the screen.** The far-range face model is used (the original Step-Away short-range one lost a face
+  at about 1.5 times a normal sitting distance, the far-range one at about 2.5 times). The distance is estimated from the
+  face size (an average face width and a typical camera angle), so it is rough, about ±25%. A face farther than
+  `--desk-cm` (130 cm by default) does not count as being at the desk: you are in the room but not sitting. `--doctor`
+  shows your share of the frame width, the estimate in centimetres and the margin ("НА ГРАНИЦЕ" below ×1.25). With a
+  MacBook next to an external monitor the camera may see you from the side: run `--doctor` where you really sit.
+- **Presence, not sitting.** It sees that you are at the computer but cannot tell sitting from standing: at a standing
+  desk in frame it counts you as sitting.
+- **Errors go both ways.** A false "not there" (bad or back light, looking down for long) can count a break that did
+  not happen. Accuracy was measured on one photo, not on a live camera.
+- **Notifications.** Focus mode suppresses the banner silently and the program cannot tell: if there is no banner, check
+  Focus and the style under *System Settings → Notifications → Час пройтись*. Without the notifier app
+  (`./notifier/build.sh`) notifications go through `osascript` and on macOS 15 are silently not shown.
+- **No protection from yourself.** You can stop the program any time (Ctrl+C) and nothing prevents it.
+- **Heavy dependencies.** MediaPipe 0.10.21 is tied to Python up to 3.12, uses a deprecating API and pulls in ~0.9 GB.
+
+## Privacy
+
+Everything is computed locally. Frames are never sent anywhere and not saved (except in `--debug` mode). The program has
+no networking code. The green camera indicator stays on while it runs.
+
+## Tests
+
+```bash
+pip install pytest
+python -m pytest tests -q
+```
+
+Logic and main-loop tests are fast and need no camera. The part with the real detector (`tests/test_detector.py`) is
+skipped when mediapipe is not installed; it uses a public-domain NASA photo from `tests/fixtures/`.
+
+## Credits and licenses
+
+Author: [SaintD1smas](https://github.com/SaintD1smas). No license has been chosen for the project's own code yet.
+`vendor/step_away/`: © Step-Away, MIT license, see `vendor/step_away/LICENSE` and `vendor/step_away/UPSTREAM.md`.
