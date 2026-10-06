@@ -1409,3 +1409,43 @@ def test_set_ignores_nonsense():
     for line in ("set limit abc", "set limit -5", "set limit 0", "set unknown 1", "set screen both", "set", "set limit"):
         app.handle_command(line, now=0)
     assert app.tracker.limit_s == 60 and app.args.screen == "cursor"
+
+
+# ---- быстрый режим камеры не должен залипать при пересоздании монитора
+
+def far_range_module():
+    class Base:
+        def __init__(self, camera_index=0, debug=False):
+            pass
+    class Vote:
+        def record(self, present):
+            pass
+    module = SimpleNamespace(PresenceMonitor=Base, PresenceVote=Vote,
+                             CAMERA_INDEX=0, CHECK_INTERVAL_SECONDS=3.0)
+    sr._far_range_monitor(module)
+    return module
+
+
+def test_a_monitor_created_during_fast_mode_still_knows_the_normal_interval():
+    module = far_range_module()
+    first = module.PresenceMonitor()
+    first.set_fast(True)
+    assert module.CHECK_INTERVAL_SECONDS == sr.FAST_CHECK_S
+    second = module.PresenceMonitor()                          # пересоздан (сон экрана), пока окно камеры открыто
+    second.set_fast(True)
+    second.set_fast(False)
+    assert module.CHECK_INTERVAL_SECONDS == 3.0                # быстрый режим закончился, а не залип на 0,4 с
+    assert not hasattr(module, "_pora_saved_interval")
+
+
+def test_recreated_camera_goes_fast_again_while_the_camera_window_is_open(monkeypatch):
+    calls = []
+    monkeypatch.setattr(FakeMonitor, "set_fast", lambda self, fast: calls.append(fast), raising=False)
+    app, state, made, _ = screen_app()
+    drive(app, 0, 20)
+    app.handle_command("camview on", now=20)
+    state["off"] = True
+    drive(app, 20, 25)
+    state["off"] = False
+    drive(app, 25, 30)
+    assert len(made) == 2 and calls.count(True) == 2           # новый монитор тоже получил быстрый режим

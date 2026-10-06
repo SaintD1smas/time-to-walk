@@ -83,7 +83,7 @@ struct EngineState {
 }
 
 /// Числа и график за день. Кадры и содержимое экрана не записываются, только это.
-/// timeline: по байту на минуту суток: 0 нет данных, 1 сидите, 2 вас нет (перерыв), 3 звонок, 4 пауза, 5 сидите понад ліміт.
+/// timeline: по байту на минуту суток: 0 нет данных, 1 сидите, 2 вас нет (перерыв), 3 звонок, 4 пауза, 5 сидите понад ліміт, 6 без нагляду (екран погас під час нагадування; нейтрально).
 /// version: 2 с кодом 5; в днях версии 1 «понад ліміт» не записывалось.
 struct DayStats: Codable {
     var day: String
@@ -156,7 +156,7 @@ final class HostModel: ObservableObject {
             stats = DayStats()
             lastBreaks = new.breaks
         }
-        if let last = lastTick, new.sitting != nil, !new.standing, !new.paused {
+        if let last = lastTick, new.sitting != nil, !new.standing, !new.paused, !new.suspended {  // погасший экран за сидение не считаем
             stats.sitting += min(now.timeIntervalSince(last), 3)
         }
         lastTick = now
@@ -164,10 +164,10 @@ final class HostModel: ObservableObject {
         if new.breaks > lastBreaks { stats.breaks += new.breaks - lastBreaks }
         lastBreaks = new.breaks  // после перезапуска движка счётчик начинается с нуля: просто равняемся на него
 
-        if new.camera {
+        if let code = HostModel.timelineCode(new) {
             let calendar = Calendar.current
             let minute = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
-            stats.timeline[minute] = new.paused ? 4 : new.quiet ? 3 : (new.standing || new.sitting == nil) ? 2 : new.overdue ? 5 : 1
+            stats.timeline[minute] = code
         }
 
         state = new
@@ -180,6 +180,15 @@ final class HostModel: ObservableObject {
     }
 
     func flush() { stats.save() }
+
+    /// Код минуты для шкалы дня; nil: минуту не записываем (камеры нет, или экран погас и данных нет).
+    /// Погасший экран при висящей карточке «пора пройтись»: 6 «без нагляду» (движок такой промежуток в перерыв не зачтёт,
+    /// и серию сидения он не рвёт). Без карточки минута остаётся 0, как раньше с закрытым ноутбуком.
+    static func timelineCode(_ s: EngineState) -> UInt8? {
+        guard s.camera else { return nil }
+        if s.suspended { return s.overdue ? 6 : nil }
+        return s.paused ? 4 : s.quiet ? 3 : (s.standing || s.sitting == nil) ? 2 : s.overdue ? 5 : 1
+    }
 }
 
 struct PopoverActions {

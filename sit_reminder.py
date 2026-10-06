@@ -164,7 +164,9 @@ def _far_range_monitor(module):
     class FarRangePresenceMonitor(base):
         def __init__(self, camera_index=module.CAMERA_INDEX, debug=False, desk_share=DESK_SHARE):
             super().__init__(camera_index=camera_index, debug=debug)
-            self._normal_interval = module.CHECK_INTERVAL_SECONDS  # обычный интервал проверок (3 с; в тестах короче)
+            # Обычный интервал проверок (3 с; в тестах короче). Пока окно камеры открыто, в модуле лежит быстрый,
+            # поэтому настоящий хранится отдельно: пересозданный монитор не должен принять 0,4 с за обычный.
+            self._normal_interval = getattr(module, "_pora_saved_interval", module.CHECK_INTERVAL_SECONDS)
             self.vote = _throttled_vote(module.PresenceVote, self._normal_interval)
             self.desk_share = desk_share
             self.face_share = 0.0  # доля ширины кадра у самого крупного лица на последней проверке; 0: лица нет
@@ -186,7 +188,14 @@ def _far_range_monitor(module):
 
         def set_fast(self, fast):
             """Частые проверки для живого окна. Цикл камеры читает интервал из модуля при каждом круге."""
-            module.CHECK_INTERVAL_SECONDS = min(FAST_CHECK_S, self._normal_interval) if fast else self._normal_interval
+            if fast:
+                if not hasattr(module, "_pora_saved_interval"):
+                    module._pora_saved_interval = self._normal_interval
+                module.CHECK_INTERVAL_SECONDS = min(FAST_CHECK_S, self._normal_interval)
+            else:
+                module.CHECK_INTERVAL_SECONDS = self._normal_interval
+                if hasattr(module, "_pora_saved_interval"):
+                    del module._pora_saved_interval
 
         def release(self):
             if self._detector is not None:
@@ -1101,6 +1110,8 @@ class Reminder:
         if self.monitor is None and now >= self.next_start:
             self.monitor = self.make_monitor(self.args)
             self.monitor.start()
+            if self.camview and hasattr(self.monitor, "set_fast"):  # окно камеры открыто: новый монитор тоже частит
+                self.monitor.set_fast(True)
 
     def _remind(self, now):
         text = reminder_text(self.tracker.sitting_for(now), self.args.break_min)
