@@ -4,10 +4,11 @@
 // Запуск: pora-notifier --card  (stdin должен остаться открытым; процесс живёт, пока его кормят)
 // В stdin по строке JSON на сообщение, все поля необязательные:
 //   {"title": "...", "body": "...", "idea": "...", "status": "...", "progress": 0.4, "scale": 1.2,
-//    "mode": "alert" | "walk" | "done", "chime": true}
+//    "mode": "alert" | "walk" | "done" | "near", "chime": true}
 //   status: строка о том, что программа сейчас видит (вас за столом или нет); progress: null прячет полосу;
 //   scale: во сколько раз крупнее (карточку, которую игнорируют, делают больше); chime: один раз сыграть звук;
-//   mode: alert оранжевая, walk зелёная («вы встали, идёт перерыв»), done зелёная и закрывается через 3 с;
+//   mode: alert оранжевая, walk зелёная («вы встали, идёт перерыв»), done зелёная и закрывается через 3 с,
+//   near синяя («вы близко к экрану»), спокойная и закрывается сама через 8 с;
 //   {"quit": true}: закрыть сразу.
 // Карточка закрывается сама, если stdin закрыт (программа завершилась) или 2 минуты не было ни одной строки
 // (программа зависла): иначе её нечем было бы убрать.
@@ -24,11 +25,14 @@ private let topOffset: CGFloat = 96   // ниже зоны, где macOS рис�
 private let rightMargin: CGFloat = 16
 private let silenceLimit: TimeInterval = 120
 private let doneSeconds: TimeInterval = 3
+private let nearSeconds: TimeInterval = 8
 // Оттенки подобраны так, чтобы белый текст читался (контраст не ниже ~4.5:1) и карточка при этом оставалась заметной.
 private let alertTop = NSColor(calibratedRed: 0.87, green: 0.34, blue: 0.13, alpha: 0.98)
 private let alertBottom = NSColor(calibratedRed: 0.75, green: 0.24, blue: 0.08, alpha: 0.98)
 private let greenTop = NSColor(calibratedRed: 0.16, green: 0.56, blue: 0.35, alpha: 0.98)
 private let greenBottom = NSColor(calibratedRed: 0.09, green: 0.43, blue: 0.26, alpha: 0.98)
+private let nearTop = NSColor(calibratedRed: 0.20, green: 0.42, blue: 0.80, alpha: 0.98)
+private let nearBottom = NSColor(calibratedRed: 0.12, green: 0.31, blue: 0.66, alpha: 0.98)
 private var chimeSound: NSSound?  // держим ссылку, пока звук играет
 
 private struct CardState {
@@ -147,9 +151,12 @@ private final class CardPanel {
         idea.stringValue = state.idea
         status.stringValue = state.status
         bar.value = state.progress
-        background.top = state.mode == "alert" ? alertTop : greenTop
-        background.bottom = state.mode == "alert" ? alertBottom : greenBottom
-        background.glyphName = state.mode == "done" ? "checkmark" : "figure.walk"
+        switch state.mode {
+        case "alert": background.top = alertTop; background.bottom = alertBottom; background.glyphName = "figure.walk"
+        case "near": background.top = nearTop; background.bottom = nearBottom; background.glyphName = "eye"
+        case "done": background.top = greenTop; background.bottom = greenBottom; background.glyphName = "checkmark"
+        default: background.top = greenTop; background.bottom = greenBottom; background.glyphName = "figure.walk"
+        }
         background.radius = 16 * k
 
         let inner = width - 2 * pad
@@ -248,9 +255,9 @@ private final class CardController {
         if object.keys.contains("progress") { state.progress = object["progress"] as? Double }
         if let mode = object["mode"] as? String {
             state.mode = mode
-            if mode == "done" && !closing {
+            if (mode == "done" || mode == "near") && !closing {
                 closing = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + doneSeconds) { exit(0) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (mode == "near" ? nearSeconds : doneSeconds)) { exit(0) }
             }
         }
         if object["chime"] as? Bool == true {

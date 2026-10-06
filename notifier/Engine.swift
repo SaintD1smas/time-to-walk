@@ -11,6 +11,7 @@ enum EngineError: Error {
 final class Engine {
     var onState: (([String: Any]) -> Void)?
     var onEvent: ((String) -> Void)?
+    var onFrame: (([String: Any]) -> Void)?   // кадр для окна «Що бачить камера»
     var onExit: ((Int32, Bool) -> Void)?   // код выхода, остановили ли его мы сами
 
     private var process: Process?
@@ -88,6 +89,7 @@ final class Engine {
             DispatchQueue.main.async {
                 if type == "state" { self.onState?(object) }
                 else if type == "event", let text = object["text"] as? String { self.onEvent?(text) }
+                else if type == "frame" { self.onFrame?(object) }
             }
         }
     }

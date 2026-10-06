@@ -24,6 +24,7 @@ enum MenuMode: String {
     case paused    // пауза
     case away      // вас нет за столом, таймер не идёт
     case problem   // камера или рушій не работают
+    case asleep    // экран погашен или заблокирован: камера закрыта
 
     var symbol: String {
         switch self {
@@ -33,6 +34,7 @@ enum MenuMode: String {
         case .paused: return "pause.fill"
         case .away: return "figure.stand"
         case .problem: return "exclamationmark.triangle.fill"
+        case .asleep: return "moon.zzz"
         }
     }
 

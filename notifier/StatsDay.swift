@@ -7,6 +7,25 @@ extension DayStats {
     /// Сколько минут дня заняло состояние: 1 сидите, 2 не за столом, 3 дзвінок, 4 пауза, 5 сидите понад ліміт.
     func minutes(_ code: UInt8) -> Int { timeline.reduce(0) { $0 + ($1 == code ? 1 : 0) } }
 
+    /// Отрезки сидения без перерыва, минуты каждого: считаются по шкале дня, а не по счётчику движка (тот обнуляется
+    /// при каждом перезапуске приложения). Перерыв здесь: от breakMin минут подряд «не за столом» или без данных
+    /// (ноутбук закрыт); более короткие отлучки отрезок не рвут, но и в него не входят.
+    func sittingStreaks(breakMin: Int = 5) -> [Int] {
+        guard let first = firstMinute, let last = lastMinute else { return [] }
+        var streaks: [Int] = [], current = 0, rest = 0
+        for minute in first...last {
+            if timeline[minute] == 0 || timeline[minute] == 2 {
+                rest += 1
+            } else {
+                if rest >= breakMin, current > 0 { streaks.append(current); current = 0 }
+                rest = 0
+                current += 1
+            }
+        }
+        if current > 0 { streaks.append(current) }
+        return streaks
+    }
+
     var firstMinute: Int? { timeline.firstIndex(where: { $0 != 0 }) }
     var lastMinute: Int? { timeline.lastIndex(where: { $0 != 0 }) }
 
@@ -69,36 +88,87 @@ private func scoreColor(_ score: Int?) -> Color {
     return score >= 80 ? Palette.green : score >= 60 ? Palette.blue : score >= 40 ? Palette.orange : Color(red: 0.84, green: 0.25, blue: 0.22)
 }
 
-/// Оценка дня: кольцо с баллом, вывод одной строкой и пояснение, из чего она складывается.
+/// Оценка дня: кольцо с баллом, вывод, сравнение с прошлыми днями; по нажатию раскрывается, из чего она сложилась.
 private struct ScoreTile: View {
     let title: String
     let score: Int?
     let note: String
+    var comparison: String?
+    var parts: [ScorePart] = []
+    @State private var expanded = ProcessInfo.processInfo.environment["PORA_SNAPSHOT_EXPAND"] != nil  // для снимков вёрстки
 
     var body: some View {
         Tile {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle().stroke(Color.primary.opacity(0.08), lineWidth: 7)
-                    Circle().trim(from: 0, to: CGFloat(score ?? 0) / 100)
-                        .stroke(scoreColor(score), style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text(score.map(String.init) ?? "–").font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle().stroke(Color.primary.opacity(0.08), lineWidth: 7)
+                        Circle().trim(from: 0, to: CGFloat(score ?? 0) / 100)
+                            .stroke(scoreColor(score), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text(score.map(String.init) ?? "–").font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
+                    }
+                    .frame(width: 68, height: 68)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        if let comparison = comparison {
+                            Text(comparison).font(.caption.weight(.medium)).foregroundStyle(scoreColor(score)).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    if !parts.isEmpty {
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.footnote).foregroundStyle(.tertiary)
+                    }
                 }
-                .frame(width: 68, height: 68)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if expanded {
+                    VStack(spacing: 9) {
+                        ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(part.title).font(.callout)
+                                    Spacer()
+                                    Text("\(part.got) з \(part.max)").font(.callout.weight(.semibold)).monospacedDigit()
+                                }
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color.primary.opacity(0.08))
+                                        Capsule().fill(scoreColor(part.max == 0 ? nil : part.got * 100 / part.max))
+                                            .frame(width: geo.size.width * CGFloat(part.got) / CGFloat(max(1, part.max)))
+                                    }
+                                }
+                                .frame(height: 5)
+                                Text(part.note).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("На чому це засновано").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+                        ForEach(Array(Insights.sources.enumerated()), id: \.offset) { _, source in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(source.title).font(.caption.weight(.semibold))
+                                Text(source.note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Text("Це орієнтири з досліджень, а не медична порада чи діагноз. Точного «безпечного» порога ВООЗ не називає.")
+                            .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                    }
+                    .transition(.opacity)
                 }
-                Spacer(minLength: 0)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { if !parts.isEmpty { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } }
+        .help(parts.isEmpty ? "" : "Показати, з чого складається оцінка")
     }
 }
 
+/// Поради; у деяких є кнопка, яка одразу змінює налаштування.
 private struct TipsTile: View {
     let title: String
     let tips: [Tip]
+    var apply: ((TipAction) -> Void)?
+    @State private var applied: Set<String> = []
 
     private func icon(_ kind: Tip.Kind) -> (String, Color) {
         switch kind {
@@ -110,12 +180,30 @@ private struct TipsTile: View {
 
     var body: some View {
         Tile {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 Label(title, systemImage: "lightbulb").font(.footnote).foregroundStyle(.secondary)
                 ForEach(Array(tips.enumerated()), id: \.offset) { _, tip in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: icon(tip.kind).0).foregroundStyle(icon(tip.kind).1).font(.callout)
-                        Text(tip.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: icon(tip.kind).0).foregroundStyle(icon(tip.kind).1).font(.callout)
+                            Text(tip.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let action = tip.action, let apply = apply {
+                            let done = applied.contains(action.label)
+                            Button {
+                                apply(action)
+                                applied.insert(action.label)
+                            } label: {
+                                Label(done ? action.done : action.label, systemImage: done ? "checkmark" : "wand.and.stars")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .foregroundStyle(done ? Palette.green : Color.white)
+                                    .background(Capsule().fill(done ? Palette.green.opacity(0.14) : Palette.blue))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(done)
+                            .padding(.leading, 26)
+                        }
                     }
                 }
             }
@@ -168,16 +256,18 @@ private struct WeekBars: View {
 struct StatsDayView: View {
     @ObservedObject var host: HostModel
     var pastDays: [DayStats]?  // для снимка; обычно история читается из файла
+    var apply: ((Settings) -> Void)?  // применить совет: настройки сохраняются и уходят в движок
+    @State private var settings = Settings.load()
     @State private var mode = 0
     @State private var history: [DayStats] = []
 
-    init(host: HostModel, pastDays: [DayStats]? = nil, mode: Int = 0) {
+    init(host: HostModel, pastDays: [DayStats]? = nil, mode: Int = 0, settings: Settings = Settings.load(), apply: ((Settings) -> Void)? = nil) {
         self.host = host
         self.pastDays = pastDays
+        self.apply = apply
+        _settings = State(initialValue: settings)
         _mode = State(initialValue: mode)
     }
-
-    private var limitMin: Double { Settings.load().limit }
 
     private var dateText: String {
         let formatter = DateFormatter()
@@ -199,7 +289,7 @@ struct StatsDayView: View {
             let date = calendar.date(byAdding: .day, value: -back, to: Date()) ?? Date()
             let key = keyFormatter.string(from: date)
             let stats = back == 0 ? host.stats : known[key]
-            let score = stats.flatMap { Insights.score(DaySummary($0), limitMin: limitMin) }
+            let score = stats.flatMap { Insights.score(DaySummary($0)) }
             return (labelFormatter.string(from: date), back == 0, stats?.firstMinute == nil ? nil : stats, score)
         }
     }
@@ -233,11 +323,18 @@ struct StatsDayView: View {
 
     @ViewBuilder private func dayView(_ stats: DayStats) -> some View {
         let summary = DaySummary(stats)
-        let score = Insights.score(summary, limitMin: limitMin)
+        let score = Insights.score(summary)
         ScoreTile(title: Insights.verdict(score).title, score: score,
-                  note: score == nil ? "Оцінка з’явиться, коли набереться пів години за столом."
-                                     : "Рахується за перервами, часом понад ліміт і найдовшим сидінням без перерви.")
-        TipsTile(title: "Що покращити завтра", tips: Insights.dayTips(stats, limitMin: limitMin))
+                  note: score == nil ? "Оцінка з’явиться, коли набереться пів години за столом." : "Торкніться, щоб побачити, з чого вона складається.",
+                  comparison: score.flatMap { Insights.comparison(score: $0, past: pastScores(), yesterday: dayKey(back: 1)) },
+                  parts: Insights.parts(summary) ?? [])
+        TipsTile(title: "Що покращити завтра", tips: Insights.dayTips(stats, settings: settings), apply: apply == nil ? nil : { action in
+            var updated = settings
+            action.apply(to: &updated)
+            settings = updated
+            apply?(updated)
+        })
+        goalTile(stats)
         HStack(spacing: 8) {
             StatTile(icon: "clock", title: "Сидіння", value: spanText(stats.sitting), caption: "за столом")
             StatTile(icon: "figure.walk", title: "Не за столом", value: minutesText(stats.minutes(2)), caption: "перерви й відсутність")
@@ -246,8 +343,8 @@ struct StatsDayView: View {
         .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 8) {
             StatTile(icon: "checkmark.circle", title: "Перерви", value: "\(stats.breaks)", caption: "зараховано")
-            StatTile(icon: "timer", title: "Рекорд", value: spanText(stats.longest), caption: "без перерви")
-            StatTile(icon: "pause.circle", title: "Пауза", value: minutesText(stats.minutes(4)), caption: "ви її вмикали")
+            StatTile(icon: "timer", title: "Рекорд", value: minutesText(DaySummary(stats).longestMin), caption: "без перерви")
+            if stats.minutes(4) > 0 { StatTile(icon: "pause.circle", title: "Пауза", value: minutesText(stats.minutes(4)), caption: "була ввімкнена") }
         }
         .fixedSize(horizontal: false, vertical: true)
         Tile {
@@ -267,6 +364,42 @@ struct StatsDayView: View {
         DayChart(timeline: stats.timeline)
     }
 
+    private func dayKey(back: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Calendar.current.date(byAdding: .day, value: -back, to: Date()) ?? Date())
+    }
+
+    /// Оцінки минулих днів (без сьогодні) від старого до нового, для порівняння.
+    private func pastScores() -> [(day: String, score: Int)] {
+        let today = DayStats.today()
+        return (pastDays ?? history).filter { $0.day != today }.sorted { $0.day < $1.day }.compactMap { day in
+            Insights.score(DaySummary(day)).map { (day.day, $0) }
+        }
+    }
+
+    /// Мета на день: сколько перерв из желаемого уже есть.
+    @ViewBuilder private func goalTile(_ stats: DayStats) -> some View {
+        let goal = Int(settings.goalBreaks)
+        let done = min(stats.breaks, goal)
+        Tile {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Мета на день", systemImage: "flag.checkered").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(stats.breaks >= goal ? "виконано" : "ще \(goal - stats.breaks)").font(.caption.weight(.semibold))
+                        .foregroundStyle(stats.breaks >= goal ? Palette.green : Color.secondary)
+                }
+                HStack(spacing: 5) {
+                    ForEach(0..<max(goal, 1), id: \.self) { index in
+                        Capsule().fill(index < done ? Palette.green : Color.primary.opacity(0.1)).frame(height: 8)
+                    }
+                }
+                Text("Перерв зараховано: \(stats.breaks) із \(goal). Змінити мету можна в налаштуваннях.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     @ViewBuilder private func weekView() -> some View {
         let days = week
         let rated = days.compactMap { $0.score }
@@ -276,7 +409,7 @@ struct StatsDayView: View {
                   note: rated.isEmpty ? "Тижневу оцінку видно, щойно набереться хоч один повний день."
                                       : "Середня оцінка за \(rated.count) \(daysWord(rated.count)) із даними.")
         TipsTile(title: "Що покращити на тижні",
-                 tips: Insights.weekTips(days.map { ($0.label, $0.stats) }, limitMin: limitMin))
+                 tips: Insights.weekTips(days.map { ($0.label, $0.stats) }))
         HStack(spacing: 8) {
             StatTile(icon: "clock", title: "Сидіння", value: minutesText(withData.isEmpty ? 0 : withData.map(\.sittingMin).reduce(0, +) / withData.count),
                      caption: "у середньому на день")
@@ -308,15 +441,16 @@ struct StatsDayView: View {
 final class StatsWindow {
     private(set) var window: NSWindow?
 
-    func show(host: HostModel, height: CGFloat? = nil, pastDays: [DayStats]? = nil, mode: Int = 0) {
+    func show(host: HostModel, height: CGFloat? = nil, pastDays: [DayStats]? = nil, mode: Int = 0, settings: Settings = Settings.load(),
+              apply: ((Settings) -> Void)? = nil) {
         window?.close()
-        let controller = NSHostingController(rootView: StatsDayView(host: host, pastDays: pastDays, mode: mode))
+        let controller = NSHostingController(rootView: StatsDayView(host: host, pastDays: pastDays, mode: mode, settings: settings, apply: apply))
         let window = NSWindow(contentViewController: controller)
         window.title = "Статистика за день"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         let available = (NSScreen.main?.visibleFrame.height ?? 800) - 70
-        window.setContentSize(NSSize(width: 460, height: height ?? min(700, available)))
+        window.setContentSize(NSSize(width: 460, height: height ?? min(820, available)))
         window.center()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -349,7 +483,7 @@ func snapshotStats(to base: String) -> Never {
     host.stats = today
     for (name, mode, height) in [("day", 0, CGFloat(1050)), ("week", 1, CGFloat(820))] {
         let controller = StatsWindow()
-        controller.show(host: host, height: height, pastDays: past, mode: mode)
+        controller.show(host: host, height: height, pastDays: past, mode: mode, settings: Settings(), apply: { _ in })
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         guard let window = controller.window, let view = window.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }

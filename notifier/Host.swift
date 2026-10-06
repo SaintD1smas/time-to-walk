@@ -17,13 +17,16 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private let engine = Engine()
     private let settingsWindow = SettingsWindow()
     private let statsWindow = StatsWindow()
+    private let cameraWindow = CameraWindow()
+    private let cameraModel = CameraModel()
     private let model = HostModel()
     private var popover: NSPopover?
+    private var outsideClickMonitor: Any?
     private var settings = Settings.load()
 
     private let header = NSMenuItem(title: "Запускаю…", action: nil, keyEquivalent: "")
     private let detail = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let pauseItem = NSMenuItem(title: "Пауза на годину", action: #selector(togglePause), keyEquivalent: "")
+    private let pauseItem = NSMenuItem(title: "Продовжити", action: #selector(togglePause), keyEquivalent: "")  // видно, только если пауза уже идёт
     private let settingsItem = NSMenuItem(title: "Налаштування…", action: #selector(openSettings), keyEquivalent: ",")
     private let statsItem = NSMenuItem(title: "Статистика за день…", action: #selector(openStats), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Запускати під час входу", action: #selector(toggleLogin), keyEquivalent: "")
@@ -38,6 +41,11 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private var cameraTimer: Timer?
     private var lastDump = ""
     private var settingsApply: DispatchWorkItem?
+    private var summaryTimer: Timer?
+    private var cameraFrames = 0  // сколько кадров дошло до окна «що бачить камера» (для проверки плавности)
+    private weak var openSettingsModel: SettingsModel?
+    private var lastCalibrationStatus = ""
+    private var engineSuspended = false  // последнее состояние движка: камера закрыта (экран погашен или идёт сон)
 
     func start() {
         Paths.ensureFolders()
@@ -57,9 +65,13 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         }
 
         engine.onState = { [weak self] in self?.render($0) }
+        engine.onFrame = { [weak self] in self?.cameraModel.ingest($0); self?.cameraFrames += 1 }
+        cameraWindow.onClose = { [weak self] in self?.engine.send("camview off") }
         engine.onEvent = { [weak self] text in if text.hasPrefix("Зупинено") { self?.lastError = text } }
         engine.onExit = { [weak self] code, requested in self?.engineExited(code: code, requested: requested) }
+        watchScreenAndSleep()
         requestCameraThenStart()
+        summaryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.sendDaySummaryIfDue() }
     }
 
     // MARK: камера и запуск движка
@@ -147,6 +159,8 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         lastError = ""
         let state = EngineState(s)
         model.ingest(state)
+        engineSuspended = state.suspended
+        applyCalibration(state)
         paused = state.paused
 
         if state.paused {
@@ -172,12 +186,14 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         } else {
             detail.title = "○ Не бачу вас"
         }
-        pauseItem.title = paused ? "Продовжити" : "Пауза на годину"
+        pauseItem.isHidden = !paused
 
         let mode: MenuMode
         var progress = (state.sitting ?? 0) / max(state.limit, 1)
         var title = ""
-        if state.paused {
+        if state.suspended {
+            mode = .asleep
+        } else if state.paused {
             mode = .paused
         } else if !state.camera {
             mode = .problem
@@ -202,6 +218,13 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         dump(icon: String(format: "mode=%@ progress=%.2f", mode.rawValue, min(1, progress)))
     }
 
+    /// Где значок на экране (для проверок кликами): x, y сверху слева в координатах Quartz, ширина, высота.
+    private func iconFrameText() -> String {
+        guard let window = statusItem.button?.window, let primary = NSScreen.screens.first else { return "-" }
+        let f = window.frame
+        return String(format: "%.0f,%.0f,%.0f,%.0f", f.minX, primary.frame.height - f.maxY, f.width, f.height)
+    }
+
     /// Что сейчас написано в меню и на значке: файл host-state.txt рядом с журналом (пишется, только когда текст меняется).
     private func dump(icon: String = "") {
         let login: String
@@ -215,12 +238,75 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let stats = model.stats
         let text = ["header: \(header.title)", "detail: \(detail.title)", "pause: \(pauseItem.title)",
                     "title: \(statusItem.button?.title ?? "")", "icon: \(icon)", "login: \(login)",
-                    "stats: breaks=\(stats.breaks) sitting=\(Int(stats.sitting)) longest=\(Int(stats.longest))",
-                    "problem: \(model.problem ?? "-")", "popover: \(popover?.isShown == true ? "open" : "closed")"]
+                    "stats: breaks=\(stats.breaks) sitting=\(Int(stats.sitting)) longest_min=\(DaySummary(stats).longestMin) score=\(Insights.score(DaySummary(stats)).map(String.init) ?? "-")",
+                    "problem: \(model.problem ?? "-")", "icon_frame: \(iconFrameText())", "camera_frames: \(cameraFrames)", "popover: \(popover?.isShown == true ? "open" : "closed")"]
             .joined(separator: "\n") + "\n"
         guard text != lastDump else { return }
         lastDump = text
         try? text.write(to: Paths.logDir.appendingPathComponent("host-state.txt"), atomically: true, encoding: .utf8)
+    }
+
+    /// Замер привычной посадки закончился: движок уже поставил порог, запоминаем его и в настройках.
+    private func applyCalibration(_ state: EngineState) {
+        let status = state.calibration?.status ?? ""
+        defer { lastCalibrationStatus = status }
+        guard status == "done", lastCalibrationStatus == "running", let result = state.calibration else { return }
+        var updated = settings
+        updated.closeCm = Double(result.close)
+        updated.normalCm = Double(result.normal)
+        if let open = openSettingsModel {
+            open.settings = updated  // окно открыто: его модель сама сохранит и разошлёт
+        } else {
+            settingsChanged(updated)
+        }
+    }
+
+    // MARK: экран и сон: камера не должна гореть, когда она не нужна
+
+    /// Сообщаем движку, что экран гаснет, блокируется или Mac засыпает (он закрывает камеру, и индикатор гаснет), и когда всё снова включилось.
+    /// Движок и сам проверяет экран раз в секунду; сообщения нужны, чтобы он успел закрыть камеру до сна, а не после.
+    private func watchScreenAndSleep() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.engine.send("suspend")
+        }
+        // Перед сном ждём, пока движок подтвердит, что камера закрыта (до 4 секунд): сон задерживается, пока этот обработчик не вернётся,
+        // иначе камера остаётся открытой и индикатор горит у спящего Mac.
+        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self else { return }
+            self.engineSuspended = false
+            self.engine.send("suspend")
+            let deadline = Date().addingTimeInterval(4)
+            while !self.engineSuspended && Date() < deadline { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.engine.send("wake") }
+        }
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.engine.send("suspend")
+        }
+        distributed.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.engine.send("wake")
+        }
+    }
+
+    // MARK: вечерний итог дня
+
+    /// Раз в день, после выбранного часа: сповіщення с оценкой дня и главным советом. Пока день не набрал данных, ждём.
+    private func sendDaySummaryIfDue() {
+        guard settings.summaryOn, !quitting else { return }
+        guard Calendar.current.component(.hour, from: Date()) >= Int(settings.summaryHour) else { return }
+        let today = DayStats.today()
+        let sentFile = Paths.supportDir.appendingPathComponent("summary-sent.txt")
+        guard (try? String(contentsOf: sentFile, encoding: .utf8)) != today,
+              let text = Insights.summaryNotification(model.stats, settings: settings) else { return }
+        try? today.write(to: sentFile, atomically: true, encoding: .utf8)
+        // Уведомление показывает отдельный запуск этого же приложения через LaunchServices, как и у движка.
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        task.arguments = ["-g", "-j", "-n", Bundle.main.bundlePath, "--args", "--title", text.title, "--body", text.body]
+        try? task.run()
     }
 
     // MARK: поповер и меню
@@ -243,7 +329,6 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         model.loginEnabled = SMAppService.mainApp.status == .enabled
         let actions = PopoverActions(
-            pause: { [weak self] minutes in self?.engine.send("pause \(minutes)") },
             resume: { [weak self] in self?.engine.send("resume") },
             walk: { [weak self] in self?.engine.send("walk") },
             settings: { [weak self] in self?.popover?.performClose(nil); self?.openSettings() },
@@ -255,11 +340,18 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         popover.contentViewController = NSHostingController(rootView: PopoverView(model: model, actions: actions))
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
+        popover.contentViewController?.view.window?.makeKey()
+        // Сам по себе .transient у приложения без значка в Dock не закрывается кликом в чужое окно: ловим такие клики сами.
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            self?.popover?.performClose(nil)
+        }
         self.popover = popover
     }
 
     func popoverDidClose(_ notification: Notification) {
         popover = nil  // не держим SwiftUI-дерево, пока поповер закрыт
+        if let monitor = outsideClickMonitor { NSEvent.removeMonitor(monitor) }
+        outsideClickMonitor = nil
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -267,7 +359,7 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     @objc private func togglePause() {
-        engine.send(paused ? "resume" : "pause 60")
+        engine.send("resume")
     }
 
     /// Настройки применяются на лету: пишем файл и шлём движку команды `set …`, таймер сидения не сбрасывается.
@@ -275,12 +367,15 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let settingsModel = SettingsModel(settings: settings, loginEnabled: SMAppService.mainApp.status == .enabled) { [weak self] updated in
             self?.settingsChanged(updated)
         }
+        openSettingsModel = settingsModel
         settingsWindow.show(model: settingsModel, host: model, actions: SettingsActions(
             toggleLogin: { [weak self, weak settingsModel] in
                 self?.toggleLogin()
                 settingsModel?.loginEnabled = SMAppService.mainApp.status == .enabled
             },
             openLog: { [weak self] in self?.openLog() },
+            calibrate: { [weak self] in self?.engine.send("calibrate") },
+            showCamera: { [weak self] in self?.openCameraView() },
             preview: { [weak self] in
                 self?.engine.send("preview")
                 // Пока карточка живёт, а потом уходит, система передаёт фокус другому приложению и окно настроек оказывается позади.
@@ -292,6 +387,7 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
     private func settingsChanged(_ updated: Settings) {
         settings = updated  // и при перезапуске движка после сбоя возьмутся свежие значения
+        model.goal = updated.goalBreaks
         settingsApply?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
@@ -302,8 +398,14 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)  // ползунок шлёт десятки значений, берём последнее
     }
 
+    @objc private func openCameraView() {
+        cameraModel.image = nil
+        engine.send("camview on")
+        cameraWindow.show(model: cameraModel)
+    }
+
     @objc private func openStats() {
-        statsWindow.show(host: model)
+        statsWindow.show(host: model, settings: settings, apply: { [weak self] updated in self?.settingsChanged(updated) })
     }
 
     @objc private func toggleLogin() {
