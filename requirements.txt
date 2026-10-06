@@ -1,2 +1,3 @@
-opencv-python==4.10.0.84
+# OpenCV (cv2) приходит вместе с mediapipe как opencv-contrib-python, отдельный opencv-python не нужен:
+# два пакета OpenCV рядом конфликтуют за один и тот же модуль cv2.
 mediapipe==0.10.21
