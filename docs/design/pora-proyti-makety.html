@@ -1,0 +1,968 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Самостоятельная копия макета. Шрифты (Google Fonts) и диаграмма (mermaid) подгружаются с CDN, без сети страница работает, но со шрифтом по умолчанию и без диаграммы. -->
+<title>Пора пройтись</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: одна колонка. Сначала главное (как сделать напоминание, которое трудно игнорировать, и не мешать на звонках), затем иконка, настройки, логика, решения. Текст на макетах экрана - интерфейс приложения (украинский), пояснения на странице - русский. */
+:root{
+  --bg:#F4F5F7; --surface:#FFFFFF; --surface-2:#EAECF0; --fg:#1A1D24; --muted:#5B606C; --line:#DADDE3;
+  --accent:#4F5F82; --accent-fg:#FFFFFF; --ok:#2F7D55; --warn:#9A6200; --crit:#BF3B31;
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  /* Макет macOS: свои токены, тон строки меню переключается независимо от темы страницы */
+  --mac-chip:#E9E9EE; --mac-bar:rgba(246,246,248,.80); --mac-hl:rgba(0,0,0,.13); --mac-fg:#1D1D1F;
+  --mac-muted:rgba(60,60,67,.66); --mac-menu:rgba(249,249,251,.96); --mac-sep:rgba(0,0,0,.10);
+  --mac-win:#FFFFFF; --mac-bar-line:rgba(0,0,0,.08); --mac-press:rgba(0,0,0,.06);
+  --mac-acc:#5E6F94; --mac-ink:#FFFFFF; --mac-soft:rgba(94,111,148,.14); --mac-strong:#44547A;
+  --sys-acc:#0A60FF;
+  --ic-warn:#BD7A12; --ic-crit:#D4483D; --ic-ok:#3A8F5E;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#121316; --surface:#1A1C21; --surface-2:#23262C; --fg:#ECEDF0; --muted:#9DA2AC; --line:#2E3138;
+    --accent:#94A3C8; --accent-fg:#12161F; --ok:#5CCB8B; --warn:#EBAA3C; --crit:#FF7D72; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#121316; --surface:#1A1C21; --surface-2:#23262C; --fg:#ECEDF0; --muted:#9DA2AC; --line:#2E3138;
+  --accent:#94A3C8; --accent-fg:#12161F; --ok:#5CCB8B; --warn:#EBAA3C; --crit:#FF7D72; color-scheme:dark;
+}
+/* тёмная строка меню */
+.wrap[data-tone="dark"]{
+  --mac-chip:#2B2B31; --mac-bar:rgba(22,22,26,.62); --mac-hl:rgba(255,255,255,.2); --mac-fg:#F5F5F7;
+  --mac-muted:rgba(235,235,245,.66); --mac-menu:rgba(40,40,44,.95); --mac-sep:rgba(255,255,255,.12);
+  --mac-win:#1E1E22; --mac-bar-line:rgba(255,255,255,.1); --mac-press:rgba(255,255,255,.08);
+  --mac-acc:#8E9FC6; --mac-ink:#12161F; --mac-soft:rgba(142,159,198,.2); --mac-strong:#B9C5E3;
+  --ic-warn:#F2B454; --ic-crit:#FF7D72; --ic-ok:#5CCB8B;
+}
+/* палитра «Шалфей» */
+.wrap[data-pal="sage"]{--accent:#4C6B56;--accent-fg:#FFFFFF;--mac-acc:#587561;--mac-ink:#FFFFFF;--mac-soft:rgba(88,117,97,.15);--mac-strong:#3F5A48}
+.wrap[data-pal="sage"][data-tone="dark"]{--mac-acc:#8FB79C;--mac-ink:#0F1511;--mac-soft:rgba(143,183,156,.2);--mac-strong:#B5D5C0}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .wrap[data-pal="sage"]{--accent:#8DB59A;--accent-fg:#0F1511}}
+:root[data-theme="dark"] .wrap[data-pal="sage"]{--accent:#8DB59A;--accent-fg:#0F1511}
+/* палитра «Графит» */
+.wrap[data-pal="graphite"]{--accent:#4A4F58;--accent-fg:#FFFFFF;--mac-acc:#5A5F68;--mac-ink:#FFFFFF;--mac-soft:rgba(90,95,104,.14);--mac-strong:#3E424A}
+.wrap[data-pal="graphite"][data-tone="dark"]{--mac-acc:#A9AEB8;--mac-ink:#15171A;--mac-soft:rgba(169,174,184,.2);--mac-strong:#D0D4DA}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .wrap[data-pal="graphite"]{--accent:#B2B7C0;--accent-fg:#14161A}}
+:root[data-theme="dark"] .wrap[data-pal="graphite"]{--accent:#B2B7C0;--accent-fg:#14161A}
+/* классическое меню: подсветку красит macOS (системный акцент), у графитового акцента она серая */
+.wrap[data-sys="graphite"]{--sys-acc:#6B6F76}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.55}
+button,select,input,textarea{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1040px;margin-inline:auto;padding-inline:16px;padding-block:40px 88px;display:grid;gap:68px}
+.wrap>*,.mock>*,.logic>*,.rules>*,.decisions>*,.opts>*,.tiles>*,.pgrid>*{min-width:0}
+h1{font-size:clamp(2.2rem,6vw,3.5rem);line-height:1.04;letter-spacing:-.025em;font-weight:700;margin:0;text-wrap:balance}
+h2{font-size:1.6rem;line-height:1.2;letter-spacing:-.012em;font-weight:650;margin:0 0 8px;text-wrap:balance}
+h3{font-size:1rem;font-weight:650;margin:0 0 4px}
+p{margin:0}
+.lede{color:var(--muted);max-width:66ch;margin-top:16px;font-size:1.08rem}
+.hint{color:var(--muted);font-size:.9rem}
+.intro{color:var(--muted);max-width:70ch;margin-bottom:24px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ---------- принципы ---------- */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;margin-bottom:34px}
+.pc{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.pc p{color:var(--muted);font-size:.93rem}
+.pc h3{display:flex;gap:8px;align-items:baseline}
+.pc h3 i{font-style:normal;font-family:var(--mono);font-size:.8rem;color:var(--accent);font-weight:600}
+
+/* ---------- макет macOS ---------- */
+.mock{display:grid;gap:18px}
+.stage{position:relative;border-radius:18px;min-height:440px;overflow:hidden;
+  background:linear-gradient(165deg,#56677A 0%,#7F9496 55%,#C4B89C 100%);
+  color:var(--mac-fg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;font-size:13px}
+.menubar{position:relative;z-index:4;height:30px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding-inline:10px;
+  background:var(--mac-bar);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6)}
+.mb-left,.mb-right{display:flex;align-items:center;gap:14px;min-width:0}
+.mb-left b{font-weight:700}
+.mb-right{margin-left:auto}
+.mb-slot{position:relative}
+.mb-item{display:flex;align-items:center;gap:5px;height:24px;padding-inline:6px;border:0;border-radius:5px;background:transparent;color:var(--mac-fg);font:inherit;cursor:pointer}
+span.mb-item{cursor:default}
+.mb-item[aria-expanded="true"]{background:var(--mac-hl)}
+.mb-item svg{display:block}
+.mb-text{font-variant-numeric:tabular-nums;font-weight:500;letter-spacing:.01em}
+.t-warn{color:var(--ic-warn)} .t-crit{color:var(--ic-crit)} .t-ok{color:var(--ic-ok)}
+.mb-sys{display:flex;align-items:center;gap:12px;color:var(--mac-fg)}
+.menu{position:absolute;top:calc(100% + 5px);right:-4px;width:320px;padding:6px;border-radius:10px;z-index:5;
+  background:var(--mac-menu);color:var(--mac-fg);-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8);
+  box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 12px 32px rgba(0,0,0,.35)}
+.menu[hidden]{display:none}
+.m-head{padding:6px 10px 8px}
+.m-head strong{display:block;font-weight:600;font-size:13px}
+.m-head span{display:block;color:var(--mac-muted);font-size:12px;margin-top:1px}
+.m-item{display:flex;justify-content:space-between;gap:16px;width:100%;padding:4px 10px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:default}
+.m-item:hover,.m-item:focus-visible{background:var(--sys-acc);color:#fff;outline:none}
+.m-item i{font-style:normal;opacity:.6}
+.m-item.primary{font-weight:600}
+.m-sep{height:1px;background:var(--mac-sep);margin:5px 8px}
+.m-info{padding:4px 10px;color:var(--mac-muted);font-size:12px}
+.stage-note{position:absolute;left:16px;bottom:14px;max-width:min(52%,360px);padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.46);color:#fff;font-size:12.5px;line-height:1.45;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.controls{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+.ctl{display:flex;align-items:center;gap:12px;min-width:0}
+.ctl label{font-weight:550}
+.ctl input[type=range]{width:280px;max-width:100%;min-width:0;accent-color:var(--accent)}
+.ctl output{min-width:7ch;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:9px;background:var(--surface);overflow:hidden}
+.seg button{border:0;background:transparent;padding:6px 13px;cursor:pointer;border-right:1px solid var(--line);color:var(--muted)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px}
+.tile{display:grid;gap:10px;text-align:left;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer;align-content:start}
+.tile[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.chip{display:flex;align-items:center;gap:6px;height:34px;padding-inline:10px;border-radius:8px;background:var(--mac-chip);color:var(--mac-fg);font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-size:13px;width:max-content;min-width:64px}
+.tile b{font-weight:600;display:block}
+.tile span.w{color:var(--muted);font-size:.85rem;line-height:1.4;display:block}
+
+/* ---------- симулятор экрана ---------- */
+.steps{display:grid;gap:10px}
+.sgrp{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sgrp>span{color:var(--muted);font-size:.85rem;min-width:92px}
+.cb{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 13px;cursor:pointer;color:var(--muted)}
+.cb:hover{border-color:var(--accent)}
+.cb[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+.desk{min-height:470px}
+.fwin{position:absolute;left:22px;top:52px;width:min(60%,560px);height:340px;border-radius:10px;overflow:hidden;background:var(--mac-win);box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 12px 30px rgba(0,0,0,.28);display:flex;flex-direction:column}
+.fbar{display:flex;align-items:center;gap:6px;padding:9px 10px;border-bottom:1px solid var(--mac-bar-line);font-size:12px;color:var(--mac-muted)}
+.fbar i{width:10px;height:10px;border-radius:50%;display:block}
+.fbar i:nth-child(1){background:#FF5F57}.fbar i:nth-child(2){background:#FEBC2E}.fbar i:nth-child(3){background:#28C840}
+.fbar span{margin-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fbody{padding:18px;display:grid;gap:10px;align-content:start}
+.ln{height:9px;border-radius:5px;background:var(--mac-sep)}
+.ln.h{height:14px;width:42%;background:var(--mac-hl)}
+.caret{display:inline-block;width:2px;height:13px;background:var(--mac-acc);vertical-align:middle;margin-left:2px}
+.fwin.meet{background:#1F2125;color:#fff}
+.fwin.meet .fbar{border-color:rgba(255,255,255,.1);color:rgba(255,255,255,.7)}
+.mgrid{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px}
+.mgrid div{border-radius:8px;display:grid;place-items:center;font-weight:600;font-size:20px;color:#fff;background:#3C4048}
+.mgrid div:nth-child(2){background:#4A5A78}.mgrid div:nth-child(3){background:#5C4A6E}.mgrid div:nth-child(4){background:#3F6455}
+.mtool{display:flex;justify-content:center;gap:10px;padding:8px 0 12px}
+.mtool span{width:30px;height:30px;border-radius:50%;background:#3C4048;display:block}
+.mtool span:last-child{background:#D93025;width:44px;border-radius:15px}
+.dim{position:absolute;inset:30px 0 0 0;background:rgba(0,0,0,.22);z-index:1;pointer-events:none}
+.banner,.card,.toast{position:absolute;z-index:3;color:var(--mac-fg);background:var(--mac-menu);-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8);
+  box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 14px 34px rgba(0,0,0,.35);border-radius:14px}
+.banner{right:14px;top:42px;width:min(340px,calc(100% - 28px));display:flex;gap:10px;padding:12px}
+.toast{right:14px;top:42px;width:min(340px,calc(100% - 28px));display:flex;gap:10px;padding:12px;box-shadow:0 0 0 2px var(--ic-ok),0 14px 34px rgba(0,0,0,.35)}
+.card{width:min(310px,calc(100% - 28px));padding:14px;display:grid;gap:10px;transition:opacity .15s}
+.card.pos-tr{right:14px;top:42px}
+.card.pos-br{right:14px;bottom:14px}
+.card.pos-bl{left:14px;bottom:14px}
+.card.big{width:min(390px,calc(100% - 28px));padding:18px;gap:12px;box-shadow:0 0 0 2px var(--ic-crit),0 18px 44px rgba(0,0,0,.42)}
+.card.good{box-shadow:0 0 0 2px var(--ic-ok),0 14px 34px rgba(0,0,0,.35)}
+.card.fade:hover{opacity:.28}
+.c-head{display:flex;gap:10px;align-items:center}
+.c-ico{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--mac-acc);color:var(--mac-ink)}
+.banner .c-ico,.toast .c-ico{width:38px;height:38px}
+.toast .c-ico{background:var(--ic-ok)}
+.c-title{font-weight:650;font-size:13.5px}
+.card.big .c-title{font-size:16px}
+.c-body{font-size:12.5px;line-height:1.45}
+.card.big .c-body{font-size:13.5px}
+.c-hint{font-size:12px;color:var(--mac-muted)}
+.pbar{height:6px;border-radius:3px;background:var(--mac-sep);overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--mac-acc);border-radius:3px}
+.card.good .pbar i{background:var(--ic-ok)}
+.c-foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px;font-size:12px;color:var(--mac-muted)}
+.c-foot>span{white-space:nowrap}
+.c-btn{border:0;border-radius:6px;padding:4px 10px;background:var(--mac-hl);color:var(--mac-fg);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.sigs{display:flex;flex-wrap:wrap;gap:8px}
+.sig{display:inline-flex;gap:6px;align-items:baseline;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:.86rem}
+.sig span{color:var(--muted)}
+.sig b{font-weight:600}
+.simnote{max-width:76ch;padding:14px 16px;border-left:3px solid var(--accent);background:var(--surface);border-radius:0 10px 10px 0}
+
+/* ---------- окно настроек ---------- */
+.win{border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden;max-width:800px;box-shadow:0 14px 40px rgba(20,23,43,.1)}
+.titlebar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.lights{display:flex;gap:7px}
+.lights i{width:12px;height:12px;border-radius:50%;display:block}
+.lights i:nth-child(1){background:#FF5F57}.lights i:nth-child(2){background:#FEBC2E}.lights i:nth-child(3){background:#28C840}
+.titlebar strong{flex:1;text-align:center;font-weight:600;font-size:.92rem;margin-right:46px}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;padding:10px 14px 0;border-bottom:1px solid var(--line);background:var(--surface)}
+.tabs button{border:0;background:transparent;padding:8px 11px;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent);font-weight:600}
+.panel{padding:6px 18px 12px}
+.srow{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:14px 0;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.srow>div:first-child{min-width:0;flex:1 1 220px}
+.srow .sl{font-weight:550}
+.srow .sh{color:var(--muted);font-size:.86rem;line-height:1.4;margin-top:2px}
+.srow .sc{flex:none;max-width:100%}
+.srow.stack{flex-wrap:wrap}
+.srow.stack .sc{flex:1 1 100%}
+.toggle{position:relative;width:42px;height:24px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);cursor:pointer;padding:0}
+.toggle::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+.toggle[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
+.toggle[aria-checked="true"]::after{transform:translateX(18px);background:var(--accent-fg)}
+.sel,.txt{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px;width:100%}
+textarea.txt{min-height:92px;resize:vertical;line-height:1.45}
+.days{display:flex;gap:4px;flex-wrap:wrap}
+.days button{width:34px;height:30px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--muted);cursor:pointer}
+.days button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.hours{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.winfoot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.vf{width:min(300px,100%);display:block;border-radius:8px;border:1px solid var(--line)}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+
+/* ---------- логика ---------- */
+.logic{display:grid;gap:28px}
+.diagram{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow-x:auto}
+.diagram pre{margin:0}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.rule{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.rule p{color:var(--muted);font-size:.93rem}
+.rule p+p{margin-top:8px}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:.92rem}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{font-weight:600;color:var(--muted);font-size:.8rem;letter-spacing:.04em;text-transform:uppercase;background:var(--surface-2)}
+
+/* ---------- решения ---------- */
+.decisions{display:grid;gap:14px}
+.dec{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);display:grid;gap:12px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.opt{padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid transparent}
+.opt.rec{border-color:var(--accent)}
+.opt p{color:var(--muted);font-size:.9rem;margin-top:2px}
+.tag{display:inline-block;font-size:.72rem;font-weight:650;letter-spacing:.05em;text-transform:uppercase;color:var(--accent);margin-left:6px}
+.foot{color:var(--muted);font-size:.88rem;max-width:72ch;border-top:1px solid var(--line);padding-top:18px}
+
+/* ---------- палитра, вид меню ---------- */
+.palbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:22px}
+.pal{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 8px;border:1px solid var(--line);border-radius:999px;background:var(--surface);cursor:pointer}
+.pal[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);font-weight:600}
+.pal i{width:18px;height:18px;border-radius:50%;display:block}
+.sw-mist{background:linear-gradient(135deg,#5E6F94 50%,#8E9FC6 50%)}
+.sw-sage{background:linear-gradient(135deg,#587561 50%,#8FB79C 50%)}
+.sw-graphite{background:linear-gradient(135deg,#5A5F68 50%,#A9AEB8 50%)}
+.pal em{font-style:normal;font-size:.7rem;letter-spacing:.05em;text-transform:uppercase;color:var(--accent);font-weight:650}
+
+/* ---------- поповер под иконкой ---------- */
+.menu.pop{width:332px;padding:16px 12px 8px;border-radius:16px;top:calc(100% + 10px);right:-6px;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 18px 44px rgba(0,0,0,.26)}
+.menu.pop::before{content:"";position:absolute;top:-6px;right:22px;width:12px;height:12px;background:var(--mac-menu);transform:rotate(45deg);border-radius:3px 0 0 0;box-shadow:-.5px -.5px 0 rgba(0,0,0,.16)}
+.p-top{display:flex;gap:14px;align-items:center;padding:0 6px 12px}
+.p-ring{flex:none;width:58px;height:58px;display:grid;place-items:center;color:var(--mac-fg)}
+.p-ring svg{display:block}
+.p-big{font-size:26px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.05}
+.p-chip{display:inline-flex;align-items:center;margin-top:6px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--mac-soft);color:var(--mac-strong)}
+.p-chip.crit{background:color-mix(in srgb,var(--ic-crit) 15%,transparent);color:var(--ic-crit)}
+.p-chip.warn{background:color-mix(in srgb,var(--ic-warn) 17%,transparent);color:var(--ic-warn)}
+.p-chip.ok{background:color-mix(in srgb,var(--ic-ok) 16%,transparent);color:var(--ic-ok)}
+.p-sub{color:var(--mac-muted);font-size:12px;line-height:1.4;padding:0 6px 10px}
+.p-bar{height:5px;border-radius:3px;background:var(--mac-sep);overflow:hidden;margin:0 6px 14px}
+.p-bar i{display:block;height:100%;border-radius:3px;background:var(--mac-acc)}
+.p-bar.crit i{background:var(--ic-crit)} .p-bar.warn i{background:var(--ic-warn)} .p-bar.ok i{background:var(--ic-ok)}
+.p-actions{display:flex;gap:8px;padding:0 6px 6px}
+.p-btn{flex:1 1 0;min-width:0;height:34px;border:0;border-radius:9px;font:inherit;font-weight:600;font-size:13px;cursor:pointer;background:var(--mac-soft);color:var(--mac-strong)}
+.p-btn.main{background:var(--mac-acc);color:var(--mac-ink)}
+.p-btn:hover,.p-btn:focus-visible{box-shadow:inset 0 0 0 999px var(--mac-press);outline:none}
+.p-btn[disabled]{opacity:.55;cursor:default;box-shadow:none}
+.p-note{padding:2px 6px 10px;font-size:11.5px;color:var(--mac-muted)}
+.p-list{display:grid;gap:1px;padding:6px 0;border-top:1px solid var(--mac-sep)}
+.p-row{display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--mac-fg);font:inherit;text-align:left;cursor:default}
+.p-row svg{flex:none;opacity:.6}
+.p-row span{flex:1}
+.p-row i{font-style:normal;color:var(--mac-muted);font-size:12px}
+.p-row:hover,.p-row:focus-visible{background:var(--mac-soft);outline:none}
+.p-stats{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;padding:10px 6px;border-top:1px solid var(--mac-sep)}
+.p-stat b{display:block;font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+.p-stat span{font-size:11px;color:var(--mac-muted)}
+#stage{min-height:560px}
+
+@media (max-width:620px){
+  .mb-left{display:none}
+  .mb-slot{position:static}
+  .menu{right:8px;top:35px;width:min(320px,calc(100% - 16px))}
+  .stage{display:flex;flex-direction:column;min-height:0}
+  #stage{min-height:0}
+  .menu.pop{right:8px;top:35px;width:min(332px,calc(100% - 16px))}
+  .menu.pop::before{display:none}
+  .stage-note{position:static;max-width:none;margin:12px;margin-top:470px}
+  .desk{min-height:560px;display:block}
+  .fwin{left:12px;top:44px;width:calc(100% - 24px);height:250px}
+  .card.pos-tr{top:210px;right:14px}
+  .banner,.toast{top:44px}
+  .ctl{flex-wrap:wrap}
+  .ctl input[type=range]{flex:1 1 140px;width:auto}
+  .sgrp>span{min-width:100%}
+  .srow{flex-wrap:wrap}
+  .hours{justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<style>html,body{margin:0}</style>
+</head>
+<body>
+<main class="wrap" id="app" data-tone="light" data-pal="mist" data-sys="blue">
+  <header>
+    <h1>Пора пройтись</h1>
+    <p class="lede">Макет приложения, которое зовёт вас пройтись и не мешает на звонках: карточка в углу экрана, которую нельзя закрыть, полная тишина на встречах, интерфейс по-украински с настраиваемыми порогами и текстами. Цвета спокойные, схему можно переключить. Макет живой: переключайте шаги и настройки.</p>
+    <div class="palbar" role="group" aria-label="Цветовая схема">
+      <span class="hint">Цветовая схема:</span>
+      <button type="button" class="pal" data-pal="mist" aria-pressed="true"><i class="sw-mist"></i>Туман <em>рекомендую</em></button>
+      <button type="button" class="pal" data-pal="sage" aria-pressed="false"><i class="sw-sage"></i>Шалфей</button>
+      <button type="button" class="pal" data-pal="graphite" aria-pressed="false"><i class="sw-graphite"></i>Графит</button>
+    </div>
+  </header>
+
+  <!-- ====== 1. Напоминание, которое трудно игнорировать ====== -->
+  <section aria-labelledby="h-eff">
+    <h2 id="h-eff">Напоминание, которое трудно игнорировать</h2>
+    <p class="intro">Банер легко смахнуть, а потом забыть. Поэтому после него приходит карточка в углу экрана: поверх окон, не забирает клавиатуру и не блокирует работу, но у неё нет кнопки «Закрити». Исчезает она сама, когда вы действительно отошли от стола. Ниже шесть принципов, затем симулятор, где видно каждый шаг.</p>
+
+    <div class="pgrid">
+      <div class="pc"><h3><i>1</i>Карточка, а не уведомление</h3><p>Банер приходит один раз на лимите. Если вы не встали, через пару минут появляется карточка. Она остаётся на экране и не уходит в центр уведомлений.</p></div>
+      <div class="pc"><h3><i>2</i>Закрыть можно одним способом</h3><p>Встать. Карточка исчезает, когда перерыв засчитан. Пока вы за столом, она висит. Пока она видна, камера смотрит чаще (раз в 5 секунд), поэтому исчезает через секунды после вашего ухода.</p></div>
+      <div class="pc"><h3><i>3</i>Бюджет «Відкласти»</h3><p>Отложить можно дважды за сидение, и каждый раз короче: 10 минут, потом 5. Потом кнопки нет. Это честный компромисс: иногда нельзя, но не бесконечно.</p></div>
+      <div class="pc"><h3><i>4</i>Нарастание размером, а не шумом</h3><p>Через 10 минут игнорирования карточка вырастает и показывает таймер. По желанию экран темнеет на 15%. Блокировки экрана и новых звуков нет: они ломают работу и заставляют выключить приложение.</p></div>
+      <div class="pc"><h3><i>5</i>Легко выполнить</h3><p>На карточке конкретная идея (вода, растяжка, окно) и прогресс перерыва. Перерыв считается суммарно: вернулись через 2 минуты, остальные 3 можно добрать позже.</p></div>
+      <div class="pc"><h3><i>6</i>Правильный момент</h3><p>Ни на звонке, ни во время презентации, ни пока вы быстро печатаете. После звонка карточка появляется через пару минут, чтобы вы успели записать итоги.</p></div>
+    </div>
+
+    <div class="mock sim">
+      <div class="steps" id="steps"></div>
+      <div class="stage desk" id="desk"></div>
+      <div class="sigs" id="sigs"></div>
+      <p class="simnote" id="simNote"></p>
+      <div class="controls">
+        <div class="ctl"><span class="hint">Строка меню:</span>
+          <div class="seg" role="group" aria-label="Тон строки меню"><button type="button" data-tone="light" aria-pressed="true">Светлая</button><button type="button" data-tone="dark" aria-pressed="false">Тёмная</button></div>
+        </div>
+        <span class="hint">Наведите курсор на карточку: она станет прозрачной. Числа берутся из настроек ниже.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====== 2. Звонки ====== -->
+  <section aria-labelledby="h-mtg">
+    <h2 id="h-mtg">Звонки: никогда не мешаем</h2>
+    <p class="intro">Онлайн-встречи важнее любого напоминания, поэтому правило жёсткое: пока идёт звонок, на экране нет ни банера, ни карточки, ни звука, а камера приложения не включается. Иконка в строке меню только краснеет, и напоминание ждёт конца звонка.</p>
+    <div class="tblwrap"><table>
+      <thead><tr><th>Сигнал</th><th>Как определяем</th><th>Ловит</th><th>Разрешение</th></tr></thead>
+      <tbody>
+        <tr><td>Микрофон занят другим приложением</td><td>CoreAudio: у входного устройства есть другой пользователь</td><td>Zoom, Google Meet в браузере, Teams, Slack Huddle, FaceTime</td><td>Не нужно</td></tr>
+        <tr><td>Камера занята другим приложением</td><td>CoreMediaIO: камеру кто-то использует</td><td>Видеозвонки. Наша камера при этом не включается вовсе</td><td>Не нужно</td></tr>
+        <tr><td>Полный экран</td><td>Окно другого приложения закрывает весь экран</td><td>Презентации в полноэкранном режиме. Демонстрацию экрана без звонка так не определить</td><td>Не нужно</td></tr>
+        <tr><td>Календарь (по желанию)</td><td>Событие со ссылкой на видеозвонок идёт сейчас или начнётся за 2 минуты</td><td>Звонки, которые ещё не начались или идут без микрофона</td><td>Доступ к календарю</td></tr>
+        <tr><td>Вручную</td><td>Меню → «Тихий режим»: 1 час или до конца дня</td><td>Офлайн-встречи и всё, что не распозналось</td><td>Не нужно</td></tr>
+      </tbody>
+    </table></div>
+    <div class="rules" style="margin-top:18px;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))">
+      <div class="rule"><h3>Что происходит на звонке</h3><p>Ничего не показывается и не звучит. Время звонка идёт в сидение. Иконка краснеет, если лимит вышел. Карточка по возможности исключается из захвата экрана (параметр окна), но на новых версиях macOS приложения для звонков могут его игнорировать. Поэтому главная защита другая: на звонке ничего не показывается вообще, а не прячется.</p></div>
+      <div class="rule"><h3>Когда звонок закончился</h3><p>Если лимит уже вышел, карточка появляется через N минут (по умолчанию 2), а не мгновенно, чтобы вы успели записать итоги. Если звонок идёт дольше двух часов, на экране всё равно тихо до самого конца.</p></div>
+      <div class="rule"><h3>Слепые зоны</h3><p>Не определяется: вебинар в режиме «только слушаю» (микрофон и камера свободны), звонок на другом устройстве, показ экрана без звонка. В другую сторону: если микрофон занят весь день (голосовой канал, диктовка), напоминаний не будет совсем. Надёжно определить, что вы делитесь экраном, система не позволяет. Страховка: календарь (по желанию) и ручной «Тихий режим».</p></div>
+      <div class="rule"><h3>Как проверить, что звонки распознаются</h3><p>Пункт меню «Діагностика сигналів» показывает в реальном времени: микрофон занят, камера занята, полный экран, вы за столом. Запустите тестовый звонок в первый день и убедитесь, что значения меняются.</p></div>
+    </div>
+  </section>
+
+  <!-- ====== 3. Иконка ====== -->
+  <section aria-labelledby="h-bar">
+    <h2 id="h-bar">Иконка и меню</h2>
+    <p class="intro">Иконка в верхней строке macOS, в Dock приложения нет. Фигурка на стуле внутри кольца: кольцо заполняется по мере сидения и меняет цвет, рядом число минут. По клику открывается поповер: крупное время и статус, прогресс, главная кнопка и короткий список. Подсветка строк в нём мягкий оттенок палитры, а не сплошной синий. Классическое меню macOS тоже можно включить, но там цвет подсветки задаёт сама система (Системные настройки → Внешний вид → Акцентный цвет).</p>
+    <div class="mock" id="mock">
+      <div class="stage" id="stage">
+        <div class="menubar">
+          <div class="mb-left"><b>Finder</b><span>Файл</span><span>Редагувати</span><span>Вигляд</span><span>Вікно</span></div>
+          <div class="mb-right">
+            <div class="mb-slot">
+              <button class="mb-item" id="mbItem" aria-expanded="true" aria-haspopup="menu" aria-label="Час пройтись: меню">
+                <span id="mbIcon"></span><span class="mb-text" id="mbText"></span>
+              </button>
+              <div class="menu" id="menu" role="menu"></div>
+            </div>
+            <div class="mb-sys" aria-hidden="true">
+              <svg width="26" height="14" viewBox="0 0 26 14"><rect x="1" y="2" width="21" height="10" rx="3" fill="none" stroke="currentColor" stroke-opacity=".6"/><rect x="2.8" y="3.8" width="14" height="6.4" rx="1.6" fill="currentColor"/><rect x="23" y="5" width="2" height="4" rx="1" fill="currentColor" fill-opacity=".6"/></svg>
+              <svg width="16" height="14" viewBox="0 0 16 14"><path d="M1 5a10 10 0 0 1 14 0M3.5 7.8a6.5 6.5 0 0 1 9 0M6 10.4a3 3 0 0 1 4 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="12.3" r="1" fill="currentColor"/></svg>
+              <span>Пн 14:32</span>
+            </div>
+          </div>
+        </div>
+        <p class="stage-note" id="stageNote"></p>
+      </div>
+      <div class="controls">
+        <div class="ctl"><label for="rng" id="rngLabel">Сидите</label><input type="range" id="rng" min="0" max="60" step="1" value="32"><output id="rngOut" for="rng"></output></div>
+        <div class="ctl"><span class="hint">Строка меню:</span>
+          <div class="seg" role="group" aria-label="Тон строки меню"><button type="button" data-tone="light" aria-pressed="true">Светлая</button><button type="button" data-tone="dark" aria-pressed="false">Тёмная</button></div>
+        </div>
+        <div class="ctl"><span class="hint">Вид меню:</span>
+          <div class="seg" role="group" aria-label="Вид меню"><button type="button" data-mstyle="pop" aria-pressed="true">Поповер</button><button type="button" data-mstyle="classic" aria-pressed="false">Классическое</button></div>
+        </div>
+        <div class="ctl" id="sysCtl" hidden><span class="hint">Акцент macOS:</span>
+          <div class="seg" role="group" aria-label="Акцентный цвет macOS"><button type="button" data-sys="blue" aria-pressed="true">Синий</button><button type="button" data-sys="graphite" aria-pressed="false">Графитовый</button></div>
+        </div>
+      </div>
+      <div>
+        <h3>Девять состояний иконки</h3>
+        <p class="hint" style="margin-bottom:12px">Клик по карточке включает состояние в макете выше. Иконка рисуется приложением заново и подстраивается под светлую и тёмную строку меню.</p>
+        <div class="tiles" id="tiles"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====== 4. Настройки ====== -->
+  <section aria-labelledby="h-set">
+    <h2 id="h-set">Настройки на украинском</h2>
+    <p class="intro">Интерфейс приложения полностью украинский. Настраиваются ключевые моменты: лимит и перерыв, лестница напоминаний (когда карточка, когда она растёт, сколько отсрочек), правила для звонков, расписание и сами тексты напоминаний. Всё, что вы меняете здесь, сразу видно в симуляторе выше.</p>
+    <div class="win" id="win">
+      <div class="titlebar"><div class="lights" aria-hidden="true"><i></i><i></i><i></i></div><strong>Налаштування</strong></div>
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <div class="panel" id="panel" role="tabpanel"></div>
+      <div class="winfoot"><span class="hint">Статистика й налаштування зберігаються лише на цьому Mac.</span><button class="btn" id="resetDef" type="button">Повернути рекомендовані</button></div>
+    </div>
+  </section>
+
+  <!-- ====== 5. Логика ====== -->
+  <section aria-labelledby="h-logic" class="logic">
+    <div>
+      <h2 id="h-logic">Как приложение решает</h2>
+      <p class="intro" style="margin-bottom:0">Короткая отлучка не сбрасывает таймер, настоящий перерыв сбрасывает. Напоминания идут по лестнице и только тому, кто за столом. Звонок ставит всё на тишину.</p>
+    </div>
+    <div class="diagram">
+<pre class="mermaid">
+stateDiagram-v2
+  direction LR
+  [*] --> idle
+  state "Вас нет" as idle
+  state "Сидите" as sit
+  state "Напоминание" as due
+  state "Звонок" as call
+  state "Отлучка" as gap
+  state "Перерыв засчитан" as rest
+  idle --> sit: появился ввод или лицо
+  sit --> due: сидите дольше лимита
+  due --> due: банер, карточка, рост
+  sit --> call: звонок начался
+  due --> call: звонок начался
+  call --> sit: звонок кончился, лимит не вышел
+  call --> due: звонок кончился и пауза N минут
+  sit --> gap: нет ввода и лица около 40 секунд
+  due --> gap: нет ввода и лица около 40 секунд
+  gap --> sit: вернулись раньше, напоминания не было
+  gap --> due: вернулись, перерыв не набран
+  gap --> rest: набран перерыв
+  rest --> sit: вернулись, таймер с нуля
+</pre>
+    </div>
+    <div class="rules">
+      <div class="rule"><h3>Вы за столом, если</h3>
+        <p>вы касались клавиатуры или мыши в последнюю минуту, или камера видит лицо. Ввод проверяется первым и бесплатно: пока вы печатаете, камера выключена.</p></div>
+      <div class="rule"><h3>Как смотрит камера</h3>
+        <p>Без ввода раз в 20 секунд включается примерно на секунду и выключается, индикатор мигает. Пока на экране карточка, смотрит раз в 5 секунд. На звонке не включается вообще. Кадры не сохраняются.</p></div>
+      <div class="rule"><h3>Таймер и перерыв</h3>
+        <p>Таймер считает время за столом. Отлучка дольше минуты ставит его на паузу, а короче (взгляд вниз, наклонились) не считается. Перерыв считается суммарно: отлучки от минуты складываются в течение 15 минут, и когда набралось 5, таймер сбрасывается, если включено «Рахувати перерву сумарно».</p></div>
+      <div class="rule"><h3>Лестница напоминаний</h3>
+        <p>Банер на лимите, карточка через N минут, рост карточки ещё через M минут, затемнение по желанию. Блокировки экрана нет. Отсрочек за сидение ограниченное число, каждая короче предыдущей.</p></div>
+      <div class="rule"><h3>Когда молчим</h3>
+        <p>Звонок, презентация или показ экрана, пауза и тихий режим, вне рабочих часов, заблокированный экран. И пока вы быстро печатаете: ждём паузу, но не дольше трёх минут.</p></div>
+      <div class="rule"><h3>Что запоминаем</h3>
+        <p>Только числа: сколько сидели, сколько перерывов, сколько раз отложили и как быстро встали после карточки. Из этого получается недельная сводка. Кадры и содержимое экрана не записываются.</p></div>
+    </div>
+  </section>
+
+  <!-- ====== 6. Решения ====== -->
+  <section aria-labelledby="h-dec">
+    <h2 id="h-dec">Что нужно решить</h2>
+    <p class="intro">Пять развилок. У каждой есть вариант, который я бы взял по умолчанию.</p>
+    <div class="decisions">
+      <div class="dec"><h3>Насколько жёсткой делать карточку</h3>
+        <div class="opts">
+          <div class="opt rec"><b>Без «Закрити», с бюджетом отсрочек</b><span class="tag">рекомендую</span><p>Не блокирует работу, но игнорировать неудобно. Затемнение экрана через 10 минут включается отдельно.</p></div>
+          <div class="opt"><b>Блокировка экрана</b><p>Самый жёсткий способ, но ломает работу и звонки. Скорее всего вы сами выключите приложение через неделю.</p></div>
+        </div>
+      </div>
+      <div class="dec"><h3>Как распознавать звонки</h3>
+        <div class="opts">
+          <div class="opt rec"><b>Микрофон, камера, полный экран</b><span class="tag">рекомендую</span><p>Не требует разрешений и ловит Zoom, Meet, Teams, Slack. Плюс ручной «Тихий режим» на случай, если что-то не распознается.</p></div>
+          <div class="opt"><b>Добавить календарь</b><p>Предупреждает о звонке заранее и умеет подсказывать «успеете пройтись до встречи». Нужен доступ к календарю, поэтому вторым этапом.</p></div>
+        </div>
+      </div>
+      <div class="dec"><h3>Как ограничить обход</h3>
+        <div class="opts">
+          <div class="opt rec"><b>Лимит пауз и тихого режима</b><span class="tag">рекомендую</span><p>«Пауза» и «Тихий режим» не больше трёх раз в день, каждый не дольше часа. Сколько раз вы ими пользовались, попадает в недельную сводку. Запретить выход из программы нельзя, но сводка покажет, как часто вы пользуетесь обходами.</p></div>
+          <div class="opt"><b>Без ограничений</b><p>Проще, но для человека, который сам говорит, что часто игнорирует, карточка без кнопки «Закрити» теряет смысл: достаточно поставить паузу.</p></div>
+        </div>
+      </div>
+      <div class="dec"><h3>Какое меню под иконкой</h3>
+        <div class="opts">
+          <div class="opt rec"><b>Поповер с мягкой палитрой</b><span class="tag">рекомендую</span><p>Своё окно под иконкой: время и статус крупно, прогресс, главная кнопка, спокойная подсветка. Содержимое это HTML и CSS, как на макете, поэтому дизайн можно проверить заранее. Минус: на Mac это ещё не запускалось, и если окно с веб-содержимым капризничает, остаётся запасной вариант.</p></div>
+          <div class="opt"><b>Классическое меню macOS</b><p>Самое простое и надёжное, выглядит нативно. Но подсветку пунктов красит система в ваш акцентный цвет. Чтобы смягчить, в Системных настройках выберите графитовый акцент: подсветка станет серой.</p></div>
+        </div>
+      </div>
+      <div class="dec"><h3>На чём делать</h3>
+        <div class="opts">
+          <div class="opt rec"><b>Python и PyObjC для первой версии</b><span class="tag">рекомендую</span><p>Карточка (окно поверх всех без захвата клавиатуры, по возможности скрытое из захвата экрана), определение звонков и диагностика достижимы через системные API из Python. Я пишу это без Mac, поэтому первый запуск у вас пойдёт как отладка вместе, а «Діагностика сигналів» и ручной тихий режим сделают её быстрой.</p></div>
+          <div class="opt"><b>Нативный Swift</b><p>Эти же функции там естественнее и надёжнее, плюс красивое меню с кольцом. Но нужен Xcode, а проверить код без Mac я не смогу вообще. Вариант на второй этап.</p></div>
+        </div>
+      </div>
+      <div class="dec"><h3>Язык и тексты</h3>
+        <div class="opts">
+          <div class="opt rec"><b>Украинский по умолчанию, тексты редактируются</b><span class="tag">рекомендую</span><p>Все строки лежат в одном файле. Тексты напоминаний правятся во вкладке «Тексти», подстановки {сидіння}, {перерва}, {ліміт}. Русский и английский добавляются переводом без правок кода.</p></div>
+          <div class="opt"><b>Сразу три языка</b><p>Переключатель уже в настройках, но полный перевод макета и приложения утраивает объём текста. Пока полностью готов украинский.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">Автор: <a href="https://github.com/SaintD1smas">SaintD1smas</a>. Это макет. Время на часах, статистика и имена на экране звонка выдуманы для примера. Приложение пока не запускалось на реальном Mac, поэтому распознавание звонков, поведение карточки и скрытие из захвата экрана нужно проверить у вас. Оценки расстояния до камеры приблизительные.</p>
+</main>
+
+<script>
+(function(){
+const $ = s => document.querySelector(s);
+const NOW = 14*60+32;
+const DEF = {
+  limit:45, brk:5, warn:5, cumul:true,
+  style:'Банер і звук', cardAfter:2, growAfter:10, dim:false, snoozes:2, snooze:10, shorter:true,
+  cardPos:'Праворуч угорі', fade:true, hint:true,
+  pauseLimit:3, mtg:true, sigMic:true, sigCam:true, sigFull:true, sigCal:false, afterMtg:2, hours:true, lock:true, preMtg:false,
+  mode:'Економний', far:true,
+  tBanner:'Ви сидите вже {сидіння}. Підведіться й пройдіться {перерва}.',
+  tCardTitle:'Підведіться й пройдіться',
+  tCardBody:'Ви сидите {сидіння}. Картка зникне, коли ви відійдете від столу на {перерва}.',
+  tHints:'Склянка води\nРозтяжка на 1 хв\nПодивитися у вікно 20 с\nПідйом сходами',
+  login:true, showTime:'Хвилини', lang:'Українська'
+};
+const S = { mode:'sit', sit:32, away:3, tab:'Основне', step:'card', menuStyle:'pop', v:Object.assign({}, DEF) };
+
+const hhmm = m => String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const dur = m => m>=60 ? Math.floor(m/60)+' год'+(m%60?' '+(m%60)+' хв':'') : m+' хв';
+const mmss = s => Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0');
+const fmt = m => S.v.showTime==='Не показувати' ? '' : S.v.showTime==='Г:хв' ? Math.floor(m/60)+':'+String(m%60).padStart(2,'0') : m+' хв';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tpl = (t, sit) => String(t).replace(/\{сидіння\}/g, dur(sit)).replace(/\{перерва\}/g, S.v.brk+' хв').replace(/\{ліміт\}/g, S.v.limit+' хв');
+const hints = () => S.v.tHints.split('\n').map(x=>x.trim()).filter(Boolean);
+
+function status(){
+  const v = S.v;
+  if (S.mode==='sit'){ if (S.sit>=v.limit) return 'due'; if (v.warn>0 && S.sit>=v.limit-v.warn) return 'soon'; return 'calm'; }
+  if (S.mode==='away') return S.away>=v.brk ? 'rested' : 'away';
+  return S.mode;
+}
+
+/* ---------- иконка ---------- */
+const GLYPH = {
+  seat:'<circle cx="10" cy="4.8" r="2.3" fill="currentColor" stroke="none"/><path d="M10.2 8.6 11 14.2H17.2V20M6.4 7.6V17.2H12.6"/>',
+  walk:'<circle cx="13" cy="4.6" r="2.1" fill="currentColor" stroke="none"/><path d="M12.6 8.2 11.5 14.2 8 20.4M11.5 14.2 15.6 19.8M12.2 9.7 9 12.6M12.4 9.5 16.2 11.6"/>',
+  pause:'<rect x="7.6" y="5.5" width="3.2" height="13" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.2" y="5.5" width="3.2" height="13" rx="1.3" fill="currentColor" stroke="none"/>'
+};
+function icon(sp, size){
+  const th = size > 30, C = 2*Math.PI*10;
+  const col = {n:'currentColor', warn:'var(--ic-warn)', crit:'var(--ic-crit)', ok:'var(--ic-ok)'}[sp.tone];
+  const gcol = (sp.tone==='crit'||sp.tone==='ok') ? col : 'currentColor';
+  let s = '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" aria-hidden="true"'+(sp.dim?' opacity=".6"':'')+'>';
+  s += '<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="'+(th?1.2:1.6)+'"/>';
+  if (sp.p>0) s += '<circle cx="12" cy="12" r="10" fill="none" stroke="'+col+'" stroke-width="'+(th?1.6:1.9)+'" stroke-linecap="round" stroke-dasharray="'+(Math.min(1,sp.p)*C).toFixed(2)+' '+C.toFixed(2)+'" transform="rotate(-90 12 12)"/>';
+  s += '<g transform="translate(12 12) scale(.6) translate(-12 -12)" style="color:'+gcol+'" fill="none" stroke="currentColor" stroke-width="'+(th?2.1:2.6)+'" stroke-linecap="round" stroke-linejoin="round">'+GLYPH[sp.g]+'</g>';
+  if (sp.badge==='dot') s += '<circle cx="20" cy="4" r="3.4" fill="var(--ic-crit)"/>';
+  if (sp.badge==='bang') s += '<circle cx="20" cy="4" r="3.6" fill="var(--ic-warn)"/><path d="M20 2.4V4.6" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/><circle cx="20" cy="6" r=".7" fill="#fff"/>';
+  if (sp.badge==='check') s += '<circle cx="20" cy="4" r="3.6" fill="var(--ic-ok)"/><path d="M18.3 4.1 19.6 5.4 21.8 2.8" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>';
+  if (sp.badge==='call') s += '<circle cx="20" cy="4" r="3.7" fill="currentColor"/><rect x="19.1" y="2.1" width="1.8" height="3" rx=".9" fill="var(--mac-chip)"/>';
+  if (sp.badge==='z') s += '<text x="17.2" y="7.4" font-size="8" font-weight="700" font-family="-apple-system,system-ui,sans-serif" fill="currentColor">z</text>';
+  return s + '</svg>';
+}
+function iconSpec(k, c){
+  const v = S.v, lim = v.limit;
+  switch(k){
+    case 'calm':    return {g:'seat', p:c.sit/lim, tone:'n', text:fmt(c.sit)};
+    case 'soon':    return {g:'seat', p:c.sit/lim, tone:'warn', text:fmt(c.sit)};
+    case 'due':     return {g:'seat', p:1, tone:'crit', badge:'dot', text:fmt(c.sit)};
+    case 'away':    return {g:'walk', p:c.away/v.brk, tone:'n', text:c.away+'/'+v.brk};
+    case 'rested':  return {g:'walk', p:1, tone:'ok', badge:'check', text:''};
+    case 'snooze':  return {g:'seat', p:c.sit/lim, tone:'n', dim:1, badge:'z', text:v.snooze+' хв'};
+    case 'meeting': return {g:'seat', p:Math.min(1,c.sit/lim), tone:c.sit>=lim?'crit':'n', dim:1, badge:'call', text:'дзвінок'};
+    case 'pause':   return {g:'pause', p:0, tone:'n', dim:1, text:''};
+    default:        return {g:'seat', p:0, tone:'warn', badge:'bang', text:''};
+  }
+}
+const tCls = sp => sp.tone==='crit' ? ' t-crit' : sp.tone==='warn' ? ' t-warn' : sp.tone==='ok' ? ' t-ok' : '';
+
+/* ---------- меню ---------- */
+function menuRows(k){
+  const v = S.v, left = v.limit - S.sit, at = hhmm(NOW+Math.max(left,0));
+  const snz = v.snoozes>0 ? {t:'item', l:'Відкласти на '+v.snooze+' хв ('+v.snoozes+' лишилось)', a:'snooze'} : {t:'info', x:'Відкладання вичерпано: лише перерва'};
+  const tail = [{t:'sep'}, {t:'info', x:'Сьогодні: 4 год 10 хв сидячи · 5 перерв · рекорд 52 хв'}, {t:'sep'},
+    {t:'item', l:'Налаштування…', kbd:'⌘,', a:'settings'}, {t:'item', l:'Перевірити камеру…', a:'camera'},
+    {t:'item', l:'Діагностика сигналів…', a:'diag'}, {t:'item', l:'Вийти', kbd:'⌘Q', a:'quit'}];
+  const quiet = {t:'item', l:'Тихий режим', kbd:'▸', a:'quiet'};
+  const pauseItem = {t:'item', l:'Пауза', kbd:'▸', a:'pause'};
+  switch(k){
+    case 'calm': case 'soon': return [
+      {t:'head', h:'Ви сидите '+S.sit+' хв', s:'Нагадаю через '+left+' хв, о '+at},
+      {t:'sep'}, snz, {t:'item', l:'Іду на перерву', a:'away'}, quiet, pauseItem].concat(tail);
+    case 'due': return [
+      {t:'head', h:'Час пройтись: ви сидите '+S.sit+' хв', s:v.cardAfter ? 'Нагадаю знову через '+v.cardAfter+' хв' : 'Нагадаю знову, коли сядете'},
+      {t:'sep'}, {t:'item', l:'Іду на перерву', a:'away', p:1}, snz, quiet, pauseItem].concat(tail);
+    case 'away': return [
+      {t:'head', h:'Вас немає за столом '+S.away+' хв', s:'Перерву буде зараховано за '+(v.brk-S.away)+' хв'},
+      {t:'sep'}, {t:'item', l:'Я на місці', a:'sit'}, pauseItem].concat(tail);
+    case 'rested': return [
+      {t:'head', h:'Перерву зараховано', s:'Таймер почнеться, коли ви повернетесь'},
+      {t:'sep'}, {t:'item', l:'Я на місці', a:'sit0'}, pauseItem].concat(tail);
+    case 'snooze': return [
+      {t:'head', h:'Нагадування відкладено', s:'Повернуться о '+hhmm(NOW+v.snooze)},
+      {t:'sep'}, {t:'item', l:'Повернути нагадування', a:'sit', p:1}, pauseItem].concat(tail);
+    case 'meeting': return [
+      {t:'head', h:'Іде дзвінок', s:'Нагадування почекає. Покажу '+(v.afterMtg?'через '+v.afterMtg+' хв ':'одразу ')+'після дзвінка'},
+      {t:'sep'}, {t:'item', l:'Це не дзвінок, нагадати зараз', a:'sit', p:1}, pauseItem].concat(tail);
+    case 'pause': return [
+      {t:'head', h:'Пауза', s:'Стеження вимкнено, камера не вмикається'},
+      {t:'sep'}, {t:'item', l:'Продовжити', a:'sit', p:1}].concat(tail);
+    default: return [
+      {t:'head', h:'Немає доступу до камери', s:'Рахую лише за клавіатурою та мишею'},
+      {t:'sep'}, {t:'item', l:'Відкрити Системні налаштування…', a:'sys', p:1}, pauseItem].concat(tail);
+  }
+}
+function menuHTML(k){
+  return menuRows(k).map(r => r.t==='sep' ? '<div class="m-sep"></div>'
+    : r.t==='head' ? '<div class="m-head"><strong>'+esc(r.h)+'</strong><span>'+esc(r.s)+'</span></div>'
+    : r.t==='info' ? '<div class="m-info">'+esc(r.x)+'</div>'
+    : '<button class="m-item'+(r.p?' primary':'')+'" role="menuitem" data-a="'+r.a+'"><span>'+esc(r.l)+'</span>'+(r.kbd?'<i>'+r.kbd+'</i>':'')+'</button>').join('');
+}
+
+/* ---------- поповер ---------- */
+const RI = {
+  moon:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  pause:'<path d="M9 6v12M15 6v12"/>',
+  sliders:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  pulse:'<path d="M3 12h4l2.2-6 4 12 2.2-6H21"/>',
+  power:'<path d="M12 3.5v7.5"/><path d="M7 6.8a7.5 7.5 0 1 0 10 0"/>'
+};
+const ri = n => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+RI[n]+'</svg>';
+function popHTML(k){
+  const v = S.v, left = v.limit - S.sit, at = hhmm(NOW+Math.max(left,0));
+  const sp = iconSpec(k, {sit:S.sit, away:S.away});
+  let big, chip, sub, bar = null, bt = '', acts, note = '';
+  const snz = v.snoozes>0 ? {l:'Відкласти на '+v.snooze+' хв', a:'snooze'} : {l:'Відкладання вичерпано', dis:1};
+  const snzNote = v.snoozes>0 ? 'Відкладань лишилось: '+v.snoozes : '';
+  switch(k){
+    case 'calm':   big=S.sit+' хв'; chip=['Ви сидите','n']; sub='Нагадаю через '+left+' хв, о '+at; bar=S.sit/v.limit;
+                   acts=[{l:'Іду на перерву',a:'away',m:1}, snz]; note=snzNote; break;
+    case 'soon':   big=S.sit+' хв'; chip=['Скоро ліміт','warn']; sub='Нагадаю через '+left+' хв, о '+at; bar=S.sit/v.limit; bt='warn';
+                   acts=[{l:'Іду на перерву',a:'away',m:1}, snz]; note=snzNote; break;
+    case 'due':    big=S.sit+' хв'; chip=['Час пройтись','crit']; sub='Перерва '+v.brk+' хв скине таймер'; bar=1; bt='crit';
+                   acts=[{l:'Іду на перерву',a:'away',m:1}, snz]; note=snzNote; break;
+    case 'away':   big=S.away+' хв'; chip=['Перерва триває','ok']; sub='Зарахую за '+(v.brk-S.away)+' хв'; bar=S.away/v.brk; bt='ok';
+                   acts=[{l:'Я на місці',a:'sit',m:1}]; break;
+    case 'rested': big='Готово'; chip=['Перерву зараховано','ok']; sub='Таймер почнеться, коли ви повернетесь'; bar=1; bt='ok';
+                   acts=[{l:'Я на місці',a:'sit0',m:1}]; break;
+    case 'snooze': big=v.snooze+' хв'; chip=['Відкладено','n']; sub='Нагадування повернуться о '+hhmm(NOW+v.snooze);
+                   acts=[{l:'Повернути нагадування',a:'sit',m:1}]; break;
+    case 'meeting':big='Дзвінок'; chip=['Іде дзвінок','n']; sub='Нагадування почекає. Покажу '+(v.afterMtg?'через '+v.afterMtg+' хв ':'одразу ')+'після дзвінка';
+                   acts=[{l:'Це не дзвінок',a:'sit',m:1}]; break;
+    case 'pause':  big='Пауза'; chip=['Стеження вимкнено','n']; sub='Камера не вмикається';
+                   acts=[{l:'Продовжити',a:'sit',m:1}]; break;
+    default:       big='Камера'; chip=['Немає доступу','warn']; sub='Рахую лише за клавіатурою та мишею';
+                   acts=[{l:'Відкрити Системні налаштування',a:'sys',m:1}];
+  }
+  const row = (ic, l, r, a) => '<button class="p-row" role="menuitem" data-a="'+a+'">'+ri(ic)+'<span>'+l+'</span>'+(r?'<i>'+r+'</i>':'')+'</button>';
+  const first = []; if (['calm','soon','due'].includes(k)) first.push(row('moon','Тихий режим','›','quiet')); if (k!=='pause') first.push(row('pause','Пауза','›','pause'));
+  return '<div class="p-top"><div class="p-ring">'+icon(sp,58)+'</div><div><div class="p-big">'+esc(big)+'</div><span class="p-chip '+chip[1]+'">'+esc(chip[0])+'</span></div></div>'
+    + '<div class="p-sub">'+esc(sub)+'</div>'
+    + (bar!==null ? '<div class="p-bar '+bt+'"><i style="width:'+Math.round(Math.min(1,bar)*100)+'%"></i></div>' : '')
+    + '<div class="p-actions">'+acts.map(a => '<button class="p-btn'+(a.m?' main':'')+'" '+(a.dis?'disabled':'data-a="'+a.a+'"')+'>'+esc(a.l)+'</button>').join('')+'</div>'
+    + (note ? '<div class="p-note">'+esc(note)+'</div>' : '')
+    + (first.length ? '<div class="p-list">'+first.join('')+'</div>' : '')
+    + '<div class="p-stats"><div class="p-stat"><b>4 год 10 хв</b><span>сидячи</span></div><div class="p-stat"><b>5</b><span>перерв</span></div><div class="p-stat"><b>52 хв</b><span>рекорд</span></div></div>'
+    + '<div class="p-list">'+row('sliders','Налаштування…','⌘,','settings')+row('pulse','Діагностика сигналів…','','diag')+row('power','Вийти','⌘Q','quit')+'</div>';
+}
+const NOTE = {
+  calm:'Спокойное состояние. Иконка серая, кольцо показывает, какую часть лимита вы просидели.',
+  soon:'Скоро лимит. Кольцо желтеет, уведомления нет: это предупреждение глазами, чтобы закончить мысль.',
+  due:'Лимит вышел. Иконка краснеет, появляется точка. Дальше работает лестница: банер, карточка, рост карточки.',
+  away:'Вы встали. Таймер сидения на паузе, рядом считается перерыв: сколько минут из нужных уже прошло.',
+  rested:'Перерыв засчитан. Таймер сидения сброшен и начнётся заново, когда вы вернётесь.',
+  snooze:'Напоминания отложены. Таймер идёт, но банера и карточки не будет до конца отсрочки.',
+  meeting:'Идёт звонок. Иконка приглушена, на ней значок микрофона. Если лимит вышел, кольцо красное, но на экране тишина.',
+  pause:'Слежение выключено вручную или вне рабочих часов. Камера не включается.',
+  nocam:'Нет разрешения на камеру. Приложение не ломается: считает сидение по клавиатуре и мыши и предлагает открыть настройки.'
+};
+
+/* ---------- плитки ---------- */
+const TILES = [
+  ['calm','Сидите','меньше лимита, всё спокойно'],
+  ['soon','Скоро лимит','за N минут до лимита, кольцо жёлтое'],
+  ['due','Пора пройтись','лимит вышел, идёт лестница напоминаний'],
+  ['away','Вы вышли','перерыв идёт, считаем минуты'],
+  ['rested','Отдых засчитан','вас не было дольше перерыва'],
+  ['snooze','Отложено','нажали «Відкласти»'],
+  ['meeting','Звонок','микрофон или камера заняты, на экране тишина'],
+  ['pause','Пауза','выключено вручную или вне рабочих часов'],
+  ['nocam','Нет камеры','нет разрешения, считаю по вводу']
+];
+function tileCtx(k){
+  const v = S.v;
+  return { sit: k==='calm' ? Math.round(v.limit*.45) : k==='soon' ? v.limit-Math.max(1,Math.floor((v.warn||2)/2)) : (k==='due'||k==='meeting') ? v.limit+8 : Math.round(v.limit*.6),
+           away: k==='rested' ? v.brk : Math.max(1,Math.floor(v.brk/2)) };
+}
+function tileSet(k){
+  const c = tileCtx(k);
+  if (['calm','soon','due'].includes(k)){ S.mode='sit'; S.sit=c.sit; }
+  else if (k==='away'||k==='rested'){ S.mode='away'; S.away=c.away; }
+  else { S.mode = k; if (k==='meeting') S.sit = c.sit; }
+  render();
+}
+
+/* ---------- симулятор экрана ---------- */
+const STEPS = [
+  ['Обычный день', [['banner','1 · Банер на лимите'],['card','2 · Карточка в углу'],['grow','3 · Карточка растёт'],['away','4 · Вы отошли'],['back','5 · Вернулись раньше'],['done','6 · Перерыв засчитан']]],
+  ['Звонок', [['mtg','7 · Лимит на звонке'],['after','8 · Звонок закончился']]]
+];
+const stepNum = k => ({banner:1,card:2,grow:3,away:4,back:5,done:6,mtg:7,after:8})[k];
+function simCtx(step){
+  const v = S.v, lim = v.limit, brk = v.brk, N = v.snoozes;
+  const cardAt = v.cardAfter ? lim + v.cardAfter : null;
+  const growAt = (cardAt && v.growAfter) ? cardAt + v.growAfter : null;
+  const awaySec = Math.min(130, brk*60-20);
+  const hl = hints();
+  const hint = (v.hint && hl.length) ? 'Підказка: '+hl[stepNum(step) % hl.length] : '';
+  const mkCard = (sit, o) => Object.assign({big:false, good:false, title:v.tCardTitle, body:tpl(v.tCardBody, sit), prog:0, plabel:'Перерва: 0:00 з '+brk+':00', hint:hint, snz:N}, o||{});
+  const base = {win:'doc', sit:lim, away:0, status:'due', dim:false, banner:null, card:null, toast:null,
+                sig:{present:'да', call:'нет', cam:'раз в 20 с', snz:N}, note:''};
+  const sigCard = {present:'да', call:'нет', cam:'раз в 5 с', snz:N};
+  const bannerTxt = {title:'Час пройтись', text:tpl(v.tBanner, lim)};
+  switch(step){
+    case 'banner':
+      return Object.assign(base, {banner:bannerTxt, note:'На лимите приходит банер'+(v.style==='Тільки банер'?' без звука':v.style==='Банер і голос'?' с голосом':' со звуком')+'. Если вы встанете сейчас, больше ничего не будет. Если нет, дальше включается карточка.'});
+    case 'card':
+      if (!cardAt) return Object.assign(base, {banner:bannerTxt, note:'Карточка выключена (вкладка «Нагадування»). Тогда после банера приложение молчит, пока вы не встанете и не сядете снова. Для человека, который часто игнорирует, это слабый вариант.'});
+      return Object.assign(base, {sit:cardAt, card:mkCard(cardAt), sig:sigCard,
+        note:'Через '+v.cardAfter+' мин после банера появляется карточка. Кнопки «Закрити» у неё нет. Она висит поверх окон, не забирает клавиатуру, и работать можно. Под курсором она становится прозрачной, чтобы не мешать клику.'});
+    case 'grow':
+      if (!cardAt) return simCtx('card');
+      if (!growAt) return Object.assign(base, {sit:cardAt, card:mkCard(cardAt), sig:sigCard, note:'Рост карточки выключен: она остаётся компактной, пока вы не встанете.'});
+      return Object.assign(base, {sit:growAt, card:mkCard(growAt,{big:true}), dim:v.dim, sig:sigCard,
+        note:'Ещё через '+v.growAfter+' мин карточка вырастает и становится заметнее'+(v.dim?', остальной экран темнеет':'')+'. Работать по-прежнему можно, но игнорировать её уже неудобно.'});
+    case 'away': {
+      const sit = growAt || cardAt || lim;
+      return Object.assign(base, {sit, away:Math.floor(awaySec/60), status:'away', person:'away', sig:{present:'нет', call:'нет', cam:'раз в 5 с', snz:N},
+        card:mkCard(sit,{good:true, title:'Так тримати', body:'Перерва триває. Не поспішайте повертатися.', prog:awaySec/(brk*60), plabel:'Перерва: '+mmss(awaySec)+' з '+brk+':00', hint:''}),
+        note:'Вы отошли. Приложение замечает это за несколько секунд (камера смотрит раз в 5 с), карточка зеленеет и показывает прогресс перерыва.'});
+    }
+    case 'back': {
+      const sit = growAt || cardAt || lim;
+      const rest = Math.max(0, brk*60-awaySec);
+      return Object.assign(base, {sit:sit+2, sig:sigCard,
+        card:mkCard(sit+2,{prog:v.cumul?awaySec/(brk*60):0,
+          body: v.cumul ? 'Ви повернулись раніше. Лишилось '+mmss(rest)+': додайте, коли зручно.' : 'Відлік перерви скинуто. Відійдіть від столу на '+brk+' хв поспіль.',
+          plabel: v.cumul ? 'Перерва: '+mmss(awaySec)+' з '+brk+':00' : 'Перерва: 0:00 з '+brk+':00', hint:''}),
+        note: v.cumul ? 'Вернулись раньше. Карточка остаётся, но потраченные минуты не сгорели: перерыв считается суммарно (настройка «Рахувати перерву сумарно»).' : 'Вернулись раньше. Перерыв не засчитан и отсчёт начинается заново, потому что суммарный счёт выключен.'});
+    }
+    case 'done':
+      return Object.assign(base, {sit:0, away:brk, status:'rested', person:'away', sig:{present:'нет', call:'нет', cam:'раз в 20 с', snz:N},
+        toast:{title:'Перерву зараховано', text:'Перерву '+brk+' хв зараховано. Таймер сидіння скинуто.'},
+        note:'Перерыв засчитан. Карточка исчезла сама, таймер сброшен, коротко появилась спокойная подпись. Это и есть «награда» за то, что встали.'});
+    case 'mtg':
+      return Object.assign(base, {win:'meet', sit:lim+35, status:'meeting', sig:{present:'считается', call:'да', cam:'не включается', snz:N},
+        note:'Лимит вышел посреди звонка. На экране ничего не появляется и ничего не звучит, камера приложения не включается. Иконка краснеет, на ней значок микрофона. Если вы делитесь экраном, карточка всё равно скрыта от демонстрации.'});
+    case 'after':
+      return Object.assign(base, {sit:lim+35, card:mkCard(lim+35,{title:'Дзвінок завершився', body:'Ви сидите '+dur(lim+35)+'. Підведіться й пройдіться '+brk+' хв.'}),
+        sig:sigCard,
+        note:'Звонок закончился. Если лимит уже вышел, карточка появляется'+(v.afterMtg?' через '+v.afterMtg+' мин':' сразу')+' после его конца, чтобы вы успели записать итоги.'});
+  }
+}
+function renderSim(){
+  const c = simCtx(S.step), v = S.v;
+  const sp = iconSpec(c.status, {sit:c.sit, away:c.away||0});
+  $('#steps').innerHTML = STEPS.map(([g, arr]) => '<div class="sgrp"><span>'+g+'</span>'+arr.map(([k,l]) => {
+    const lab = (k==='card' && !v.cardAfter) ? '2 · Карточка выключена' : l;
+    return '<button type="button" class="cb" data-step="'+k+'" aria-pressed="'+(k===S.step)+'">'+lab+'</button>'; }).join('')+'</div>').join('');
+  const posCls = v.cardPos==='Праворуч унизу' ? 'pos-br' : v.cardPos==='Ліворуч унизу' ? 'pos-bl' : 'pos-tr';
+  const logo = icon({g:'seat', p:.75, tone:'n'}, 22);
+  const win = c.win==='meet'
+    ? '<div class="fwin meet"><div class="fbar"><i></i><i></i><i></i><span>Google Meet · Щотижнева синхронізація</span></div><div class="mgrid"><div>АК</div><div>ІП</div><div>МД</div><div>Ви</div></div><div class="mtool"><span></span><span></span><span></span></div></div>'
+    : '<div class="fwin"><div class="fbar"><i></i><i></i><i></i><span>Звіт для клієнта — Документ</span></div><div class="fbody"><div class="ln h"></div><div class="ln" style="width:92%"></div><div class="ln" style="width:86%"></div><div class="ln" style="width:94%"></div><div class="ln" style="width:60%"></div><div class="ln" style="width:90%"></div><div class="ln" style="width:78%"></div><div class="ln" style="width:44%">'+(c.person==='away'?'':'<span class="caret"></span>')+'</div></div></div>';
+  const banner = c.banner ? '<div class="banner"><div class="c-ico">'+logo+'</div><div><div class="c-title">'+esc(c.banner.title)+'</div><div class="c-body">'+esc(c.banner.text)+'</div></div></div>' : '';
+  const toast = c.toast ? '<div class="toast"><div class="c-ico"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><div class="c-title">'+esc(c.toast.title)+'</div><div class="c-body">'+esc(c.toast.text)+'</div></div></div>' : '';
+  let card = '';
+  if (c.card){
+    const k = c.card;
+    card = '<div class="card '+posCls+(k.big?' big':'')+(k.good?' good':'')+(v.fade?' fade':'')+'"><div class="c-head"><div class="c-ico">'+logo+'</div><div class="c-title">'+esc(k.title)+'</div></div>'
+      + '<div class="c-body">'+esc(k.body)+'</div>'
+      + '<div class="pbar"><i style="width:'+Math.round(Math.min(1,k.prog)*100)+'%"></i></div>'
+      + '<div class="c-foot"><span>'+esc(k.plabel)+'</span>'+(k.snz>0 && !k.good ? '<button type="button" class="c-btn" tabindex="-1">Відкласти на '+v.snooze+' хв · лишилось '+k.snz+'</button>' : '')+'</div>'
+      + (k.hint ? '<div class="c-hint">'+esc(k.hint)+'</div>' : '') + '</div>';
+  }
+  $('#desk').innerHTML = '<div class="menubar"><div class="mb-left"><b>Finder</b><span>Файл</span><span>Редагувати</span><span>Вигляд</span><span>Вікно</span></div>'
+    + '<div class="mb-right"><span class="mb-item">'+icon(sp,22)+(sp.text?'<span class="mb-text'+tCls(sp)+'">'+esc(sp.text)+'</span>':'')+'</span><span>Пн 14:32</span></div></div>'
+    + win + (c.dim?'<div class="dim"></div>':'') + banner + toast + card;
+  $('#sigs').innerHTML = [['Вы за столом', c.sig.present], ['Звонок', c.sig.call], ['Камера', c.sig.cam], ['Отсрочек осталось', c.sig.snz]]
+    .map(([a,b]) => '<span class="sig"><span>'+a+'</span><b>'+esc(b)+'</b></span>').join('');
+  $('#simNote').textContent = c.note;
+}
+
+/* ---------- настройки ---------- */
+const POS = ['Праворуч угорі','Праворуч унизу','Ліворуч унизу'];
+const SCHEMA = {
+  'Основне':[
+    {k:'limit', l:'Сидіти не довше', h:'Через скільки хвилин безперервного сидіння нагадати.', t:'seg', o:[30,45,60,90], u:' хв'},
+    {k:'brk', l:'Перерва від', h:'Стільки хвилин поза столом вважаються справжньою перервою. Коротша відлучка лише ставить таймер на паузу.', t:'seg', o:[3,5,10], u:' хв'},
+    {k:'warn', l:'Попередити кільцем за', h:'Кільце іконки жовтіє заздалегідь, без сповіщення.', t:'seg', o:[0,5,10], u:' хв', z:'Вимк'},
+    {k:'cumul', l:'Рахувати перерву сумарно', h:'Якщо ви повернулись раніше, відпочинок не згорає: хвилини поза столом додаються протягом 15 хвилин.', t:'tog'}
+  ],
+  'Нагадування':[
+    {k:'style', l:'Перший крок: банер', h:'Тихе сповіщення на ліміті.', t:'seg', o:['Тільки банер','Банер і звук','Банер і голос']},
+    {k:'cardAfter', l:'Картка в куті екрана', h:'Якщо ви не встали, з’являється картка без кнопки «Закрити». Вона зникає, коли перерву зараховано. Показується через стільки хвилин після банера.', t:'seg', o:[0,2,5,10], u:' хв', z:'Вимк'},
+    {k:'growAfter', l:'Картка збільшується', h:'Ще через стільки хвилин вона стає більшою й показує таймер перерви.', t:'seg', o:[0,5,10,15], u:' хв', z:'Ніколи'},
+    {k:'dim', l:'Притемнювати екран', h:'Разом зі збільшенням решта екрана тьмяніє. Клікати й друкувати можна.', t:'tog'},
+    {k:'snoozes', l:'Скільки разів можна відкласти', h:'За одне сидіння. Коли відкладання скінчаться, кнопка зникає.', t:'seg', o:[0,1,2,3]},
+    {k:'snooze', l:'На скільки відкладати', h:'Тривалість першого відкладання.', t:'seg', o:[5,10,15], u:' хв'},
+    {k:'shorter', l:'Кожне наступне відкладання коротше', h:'Наприклад, 10 хв, потім 5, потім 2.', t:'tog'},
+    {k:'cardPos', l:'Де показувати картку', h:'', t:'seg', o:POS},
+    {k:'fade', l:'Прозора під курсором', h:'Наведіть курсор, і картка тьмяніє та не заважає кліку під нею.', t:'tog'},
+    {k:'hint', l:'Підказка, що робити', h:'На картці з’являється ідея: вода, розтяжка, вікно.', t:'tog'}
+  ],
+  'Дзвінки й розклад':[
+    {k:'mtg', l:'Не показувати під час дзвінків', h:'Жодних банерів, карток і звуків, поки йде дзвінок. Іконка лише червоніє.', t:'tog'},
+    {k:'sigMic', l:'Мікрофон зайнятий іншим застосунком', h:'Zoom, Google Meet, Teams, Slack, FaceTime.', t:'tog'},
+    {k:'sigCam', l:'Камера зайнята іншим застосунком', h:'У дзвінку з відео камера цього застосунку не вмикається взагалі.', t:'tog'},
+    {k:'sigFull', l:'Повноекранний режим і показ екрана', h:'Презентації та демонстрація екрана: тиша.', t:'tog'},
+    {k:'sigCal', l:'Календар: події з відеопосиланням', h:'Потрібен доступ до календаря. Тиша за 2 хв до початку й до кінця події.', t:'tog'},
+    {k:'afterMtg', l:'Після дзвінка почекати', h:'Щоб встигнути записати підсумки, перш ніж з’явиться картка.', t:'seg', o:[0,2,5], u:' хв', z:'Одразу'},
+    {t:'quiet', l:'Тихий режим вручну', h:'Для офлайн-зустрічей і всього, що не розпізнано автоматично.'},
+    {k:'pauseLimit', l:'Скільки разів на день можна ставити паузу', h:'Кожна пауза триває до години й закінчується сама. Скільки разів ви нею користувались, видно в тижневому звіті.', t:'seg', o:[0,2,3,5], z:'Без обмежень'},
+    {k:'hours', l:'Стежити лише в робочий час', h:'Поза розкладом камера не вмикається взагалі.', t:'tog'},
+    {t:'hours'},
+    {k:'lock', l:'Блокування й сон вважаються відходом', h:'Хвилини, поки Mac заблоковано, ідуть у перерву.', t:'tog'},
+    {k:'preMtg', l:'Підказка перед дзвінком', h:'Якщо до дзвінка лишилось 6 хв, а ви давно сидите, запропонує пройтись зараз. Потрібен календар.', t:'tog'}
+  ],
+  'Камера':[
+    {k:'cam', l:'Камера', h:'Використовується вбудована. Зовнішню теж можна обрати.', t:'sel', o:['FaceTime HD (вбудована)']},
+    {k:'mode', l:'Як дивитись', h:'Економний: поки ви друкуєте, камера вимкнена, а без вводу вмикається на секунду. Постійний: кадр раз на 3 секунди, індикатор світиться весь час.', t:'seg', o:['Економний','Постійний']},
+    {k:'far', l:'Далеке розпізнавання', h:'', t:'tog', note:true},
+    {t:'info', l:'Частіше, поки видно картку', h:'Поки на екрані картка, камера дивиться раз на 5 с, щоб картка швидко зникала, коли ви встали. Під час дзвінка камера не вмикається.'},
+    {t:'view'}
+  ],
+  'Тексти':[
+    {k:'tBanner', l:'Текст банера', h:'', t:'text'},
+    {k:'tCardTitle', l:'Заголовок картки', h:'', t:'text'},
+    {k:'tCardBody', l:'Текст картки', h:'', t:'text'},
+    {k:'tHints', l:'Підказки для прогулянки', h:'Одна підказка на рядок, вони змінюються по черзі.', t:'area'},
+    {t:'info', l:'Підстановки', h:'У текстах можна писати {сидіння}, {перерва}, {ліміт}. Результат одразу видно в симуляторі вище.'}
+  ],
+  'Система':[
+    {k:'login', l:'Запускати під час входу в систему', h:'Застосунок стартує сам і живе в рядку меню.', t:'tog'},
+    {k:'showTime', l:'Час поруч з іконкою', h:'Як показувати, скільки ви сидите.', t:'seg', o:['Хвилини','Г:хв','Не показувати']},
+    {k:'lang', l:'Мова інтерфейсу', h:'Тексти лежать в окремому файлі, мову можна додати без змін у коді. Зараз повністю готова українська.', t:'sel', o:['Українська','Русский','English']},
+    {t:'stats', l:'Статистика', h:'Сидіння, перерви, рекорди. Лише на цьому Mac.'},
+    {t:'info', l:'Про застосунок', h:'Час пройтись. Автор: SaintD1smas, github.com/SaintD1smas'}
+  ]
+};
+const lab = (r,o) => (o===0 && r.z) ? r.z : o+(r.u||'');
+function rowHTML(r){
+  if (r.t==='hours') return '<div class="srow"><div><div class="sl">Години та дні</div><div class="sh">Застосунок працює в будні з 9 до 19, якщо не вказано інше.</div></div><div class="sc hours"><select class="sel" style="width:auto" aria-label="З"><option>09:00</option><option>08:00</option><option>10:00</option></select><span>до</span><select class="sel" style="width:auto" aria-label="До"><option>19:00</option><option>18:00</option><option>20:00</option></select><div class="days">'+['Пн','Вт','Ср','Чт','Пт','Сб','Нд'].map((d,i)=>'<button type="button" aria-pressed="'+(i<5)+'" data-day>'+d+'</button>').join('')+'</div></div></div>';
+  if (r.t==='quiet') return '<div class="srow"><div><div class="sl">'+r.l+'</div><div class="sh">'+r.h+'</div></div><div class="sc seg">'+['1 година','До кінця дня'].map(x=>'<button type="button" data-quiet>'+x+'</button>').join('')+'</div></div>';
+  if (r.t==='stats') return '<div class="srow"><div><div class="sl">'+r.l+'</div><div class="sh">'+r.h+'</div></div><div class="sc"><button class="btn" type="button" data-clear>Очистити</button></div></div>';
+  if (r.t==='info') return '<div class="srow"><div><div class="sl">'+r.l+'</div><div class="sh">'+esc(r.h)+'</div></div></div>';
+  if (r.t==='view') return '<div class="srow"><div><div class="sl">Що бачить камера</div><div class="sh">У перегляді обличчя обводиться рамкою. Якщо рамка зникає на вашому звичному місці, сядьте ближче або ввімкніть далеке розпізнавання.</div></div><div class="sc"><svg class="vf" viewBox="0 0 320 180" role="img" aria-label="Перегляд камери з рамкою навколо обличчя"><defs><linearGradient id="vfg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3A4256"/><stop offset="1" stop-color="#20242F"/></linearGradient></defs><rect width="320" height="180" fill="url(#vfg)"/><ellipse cx="160" cy="92" rx="26" ry="33" fill="#8C93A8"/><path d="M96 180c6-34 30-48 64-48s58 14 64 48z" fill="#6D748A"/><rect x="128" y="54" width="64" height="76" rx="5" fill="none" stroke="#45C48B" stroke-width="2.5"/><text x="128" y="48" font-size="11" fill="#45C48B" font-family="-apple-system,system-ui,sans-serif">обличчя знайдено</text><text x="10" y="170" font-size="10" fill="#C7CBDA" font-family="-apple-system,system-ui,sans-serif">обличчя займає близько 20% ширини кадру</text></svg></div></div>';
+  if (r.t==='text') return '<div class="srow stack"><div><div class="sl">'+r.l+'</div></div><div class="sc"><input type="text" class="txt" data-t="'+r.k+'" value="'+esc(S.v[r.k])+'" aria-label="'+esc(r.l)+'"></div></div>';
+  if (r.t==='area') return '<div class="srow stack"><div><div class="sl">'+r.l+'</div><div class="sh">'+esc(r.h)+'</div></div><div class="sc"><textarea class="txt" data-t="'+r.k+'" aria-label="'+esc(r.l)+'">'+esc(S.v[r.k])+'</textarea></div></div>';
+  const note = r.note ? '<span id="farNote"></span>' : '';
+  let ctl = '';
+  if (r.t==='seg') ctl = '<div class="seg" role="group" aria-label="'+esc(r.l)+'">'+r.o.map(o=>'<button type="button" data-k="'+r.k+'" data-val="'+esc(o)+'" aria-pressed="false">'+esc(lab(r,o))+'</button>').join('')+'</div>';
+  if (r.t==='tog') ctl = '<button type="button" class="toggle" role="switch" data-k="'+r.k+'" aria-checked="false" aria-label="'+esc(r.l)+'"></button>';
+  if (r.t==='sel') ctl = '<select class="sel" style="width:auto" data-sel="'+r.k+'" aria-label="'+esc(r.l)+'">'+r.o.map(o=>'<option'+(o===S.v[r.k]?' selected':'')+'>'+esc(o)+'</option>').join('')+'</select>';
+  const def = (r.k && r.t==='seg') ? ' За замовчуванням: '+lab(r,DEF[r.k])+'.' : '';
+  return '<div class="srow"><div><div class="sl">'+esc(r.l)+'</div><div class="sh">'+esc(r.h)+def+note+'</div></div><div class="sc">'+ctl+'</div></div>';
+}
+function renderTabs(){
+  $('#tabs').innerHTML = Object.keys(SCHEMA).map(n => '<button type="button" role="tab" data-tab="'+n+'" aria-selected="'+(n===S.tab)+'">'+n+'</button>').join('');
+  $('#panel').innerHTML = SCHEMA[S.tab].map(rowHTML).join('');
+  syncPanel();
+}
+function syncPanel(){
+  document.querySelectorAll('#panel [data-val]').forEach(b => b.setAttribute('aria-pressed', String(S.v[b.dataset.k])===b.dataset.val));
+  document.querySelectorAll('#panel .toggle').forEach(b => b.setAttribute('aria-checked', String(!!S.v[b.dataset.k])));
+  const fn = $('#farNote');
+  if (fn) fn.textContent = S.v.far ? ' Знаходить обличчя вже від 6% ширини кадру, це приблизно 1,5 метра від камери.' : ' Знаходить обличчя від 12% ширини кадру, це приблизно 80 см. Якщо відкинетесь далі, застосунок вирішить, що вас немає.';
+}
+
+/* ---------- общий рендер ---------- */
+function render(){
+  const k = status(), sp = iconSpec(k, {sit:S.sit, away:S.away});
+  $('#mbIcon').innerHTML = icon(sp, 22);
+  const t = $('#mbText'); t.textContent = sp.text; t.hidden = !sp.text; t.className = 'mb-text'+tCls(sp);
+  const pop = S.menuStyle==='pop';
+  $('#menu').className = 'menu'+(pop?' pop':'');
+  $('#menu').innerHTML = pop ? popHTML(k) : menuHTML(k);
+  $('#sysCtl').hidden = pop;
+  $('#stageNote').textContent = NOTE[k];
+  const rng = $('#rng'), lbl = $('#rngLabel'), out = $('#rngOut');
+  if (S.mode==='away'){ rng.max = S.v.brk+3; rng.value = S.away; lbl.textContent = 'Вне стола'; out.textContent = S.away+' мин'; rng.disabled = false; }
+  else { rng.max = S.v.limit+45; rng.value = S.sit; lbl.textContent = 'Сидите'; out.textContent = S.sit+' мин'; rng.disabled = !['sit','snooze','meeting'].includes(S.mode); }
+  $('#tiles').innerHTML = TILES.map(([key,name,when]) => {
+    const sp2 = iconSpec(key, tileCtx(key));
+    const w = key==='soon' ? 'за '+(S.v.warn||'N')+' мин до лимита, кольцо жёлтое' : key==='away' ? 'перерыв идёт: '+tileCtx(key).away+' из '+S.v.brk+' мин' : when;
+    return '<button type="button" class="tile" data-tile="'+key+'" aria-pressed="'+(key===k)+'"><div class="chip">'+icon(sp2,22)+(sp2.text?'<span class="mb-text'+tCls(sp2)+'">'+esc(sp2.text)+'</span>':'')+'</div><div><b>'+name+'</b><span class="w">'+w+'</span></div></button>';
+  }).join('');
+  renderSim();
+  syncPanel();
+}
+
+/* ---------- события ---------- */
+const ACTIONS = {
+  snooze(){ S.mode='snooze'; }, away(){ S.mode='away'; S.away=0; }, sit(){ S.mode='sit'; }, sit0(){ S.mode='sit'; S.sit=0; },
+  pause(){ S.mode='pause'; }, quiet(){ S.mode='meeting'; S.sit = Math.max(S.sit, S.v.limit); },
+  settings(){ $('#win').scrollIntoView({behavior:'smooth', block:'center'}); },
+  camera(){ S.tab='Камера'; renderTabs(); $('#win').scrollIntoView({behavior:'smooth', block:'center'}); },
+  diag(){ S.tab='Дзвінки й розклад'; renderTabs(); $('#win').scrollIntoView({behavior:'smooth', block:'center'}); },
+  sys(){ S.mode='sit'; }, quit(){ }
+};
+$('#menu').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; (ACTIONS[b.dataset.a]||(()=>{}))(); render(); });
+$('#mbItem').addEventListener('click', () => { const m = $('#menu'), open = m.hidden; m.hidden = !open; $('#mbItem').setAttribute('aria-expanded', String(open)); });
+$('#rng').addEventListener('input', e => { const n = +e.target.value; if (S.mode==='away') S.away = n; else S.sit = n; render(); });
+$('#tiles').addEventListener('click', e => { const b = e.target.closest('[data-tile]'); if (b) tileSet(b.dataset.tile); });
+$('#steps').addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (b){ S.step = b.dataset.step; renderSim(); } });
+document.querySelectorAll('button[data-tone]').forEach(b => b.addEventListener('click', () => {
+  $('#app').dataset.tone = b.dataset.tone;
+  document.querySelectorAll('button[data-tone]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.tone===b.dataset.tone)));
+}));
+document.querySelectorAll('button[data-pal]').forEach(b => b.addEventListener('click', () => {
+  $('#app').dataset.pal = b.dataset.pal;
+  document.querySelectorAll('button[data-pal]').forEach(x => x.setAttribute('aria-pressed', String(x===b)));
+}));
+document.querySelectorAll('button[data-mstyle]').forEach(b => b.addEventListener('click', () => {
+  S.menuStyle = b.dataset.mstyle;
+  document.querySelectorAll('button[data-mstyle]').forEach(x => x.setAttribute('aria-pressed', String(x===b)));
+  render();
+}));
+document.querySelectorAll('button[data-sys]').forEach(b => b.addEventListener('click', () => {
+  $('#app').dataset.sys = b.dataset.sys;
+  document.querySelectorAll('button[data-sys]').forEach(x => x.setAttribute('aria-pressed', String(x===b)));
+}));
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b){ S.tab = b.dataset.tab; renderTabs(); } });
+$('#panel').addEventListener('click', e => {
+  const seg = e.target.closest('[data-val]');
+  if (seg){ const k = seg.dataset.k, raw = seg.dataset.val; S.v[k] = (typeof DEF[k]==='number') ? +raw : raw; render(); return; }
+  const tg = e.target.closest('.toggle'); if (tg){ S.v[tg.dataset.k] = !S.v[tg.dataset.k]; render(); return; }
+  const day = e.target.closest('[data-day]'); if (day){ day.setAttribute('aria-pressed', String(day.getAttribute('aria-pressed')!=='true')); return; }
+  if (e.target.closest('[data-quiet]')){ ACTIONS.quiet(); render(); $('#stage').scrollIntoView({behavior:'smooth', block:'center'}); return; }
+  if (e.target.closest('[data-clear]')){ e.target.textContent = 'Очищено'; }
+});
+$('#panel').addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.t; if (k){ S.v[k] = e.target.value; renderSim(); } });
+$('#panel').addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.sel; if (k) S.v[k] = e.target.value; });
+$('#resetDef').addEventListener('click', () => { Object.assign(S.v, DEF); renderTabs(); render(); });
+
+renderTabs(); render();
+})();
+</script>
+
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default" });
+</script>
+</body>
+</html>
