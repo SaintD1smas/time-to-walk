@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 # --debug сохраняет кадры с камеры сюда; не коммитить
 .debug_frames/
+# ./notifier/build.sh собирает сюда приложение-уведомитель
+notifier/.build/
