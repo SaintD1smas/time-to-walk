@@ -294,3 +294,10 @@ def test_test_notify_exit_code(monkeypatch, capsys):
     monkeypatch.setattr(sr, "notify", lambda *a, **k: False)
     assert sr.main(["--test-notify"]) == 1
     assert "показано окно" in capsys.readouterr().out
+
+
+def test_version_credits_the_author(capsys):
+    with pytest.raises(SystemExit) as stop:
+        sr.parse_args(["--version"])
+    assert stop.value.code == 0
+    assert "SaintD1smas" in capsys.readouterr().out
