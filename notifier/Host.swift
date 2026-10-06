@@ -401,6 +401,9 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private func settingsChanged(_ updated: Settings) {
         settings = updated  // и при перезапуске движка после сбоя возьмутся свежие значения
         model.goal = updated.goalBreaks
+        // Изменение пришло не из окна настроек (подсказка в статистике): открытое окно берёт новые значения, иначе его следующая правка их откатит.
+        // didSet модели зовёт onChange только при отличии, а здесь они уже равны, так что цикла нет.
+        if let open = openSettingsModel, open.settings != updated { open.settings = updated }
         settingsApply?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }

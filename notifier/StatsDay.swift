@@ -14,6 +14,7 @@ extension DayStats {
         guard let first = firstMinute, let last = lastMinute else { return [] }
         var streaks: [Int] = [], current = 0, rest = 0
         for minute in first...last {
+            if timeline[minute] == 6 { continue }  // без нагляду: ни сидение, ни отдых
             if timeline[minute] == 0 || timeline[minute] == 2 {
                 rest += 1
             } else {

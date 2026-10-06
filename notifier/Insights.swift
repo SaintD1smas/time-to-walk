@@ -413,6 +413,19 @@ func selftestInsights() -> Never {
     check(tips.contains { $0.text.contains("вт") }, "называет слабый день недели")
     check(Insights.weekTips([("пн", nil), ("вт", Optional(tidy))]).first?.kind == .info, "мало дней: нейтральный совет")
 
+    // Погасший экран: не пишем минуту (или 6, если висела карточка), сидение не считаем.
+    func engine(_ configure: (inout EngineState) -> Void) -> EngineState { var e = EngineState(); configure(&e); return e }
+    check(HostModel.timelineCode(engine { $0.camera = true; $0.sitting = 600 }) == 1, "обычное сидение: код 1")
+    check(HostModel.timelineCode(engine { $0.camera = true; $0.sitting = 600; $0.overdue = true }) == 5, "сидение понад ліміт: код 5")
+    check(HostModel.timelineCode(engine { $0.camera = true; $0.suspended = true; $0.sitting = 600 }) == nil, "погасший экран: минуту не пишем")
+    check(HostModel.timelineCode(engine { $0.camera = true; $0.suspended = true; $0.sitting = 600; $0.overdue = true }) == 6, "погасший экран при карточке: код 6")
+    check(HostModel.timelineCode(engine { $0.sitting = 600 }) == nil, "камеры нет: минуту не пишем")
+    let dodge = day({ fill(&$0, 540, 570, 1); fill(&$0, 570, 590, 6); fill(&$0, 590, 620, 1) }, breaks: 0, longest: 0)
+    check(dodge.sittingStreaks() == [60], "код 6 серию сидения не рвёт и в неё не входит: \(dodge.sittingStreaks())")
+    let blackout = day({ fill(&$0, 540, 570, 1); fill(&$0, 570, 590, 0); fill(&$0, 590, 620, 1) }, breaks: 0, longest: 0)
+    check(blackout.sittingStreaks() == [30, 30], "пустые минуты (экран погас без карточки) серию рвут")
+    check(DaySummary(dodge).sittingMin == 60 && dodge.hourly().count == 2, "код 6 не ломает сводку и почасовую раскладку")
+
     print(failures == 0 ? "самопроверка Insights: все пройдено" : "самопроверка Insights: провалов \(failures)")
     exit(failures == 0 ? 0 : 1)
 }
