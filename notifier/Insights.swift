@@ -49,7 +49,7 @@ struct DaySummary {
         pausedMin = stats.minutes(4)
         breaks = stats.breaks
         let streaks = stats.sittingStreaks()
-        longestMin = max(Int(stats.longest) / 60, streaks.max() ?? 0)
+        longestMin = max(Int(min(stats.longest, stats.maxPlausibleLongest)) / 60, streaks.max() ?? 0)
         longMinutes = streaks.reduce(0) { $0 + max(0, $1 - Insights.bout) }
         tracksOverdue = stats.version >= 2
     }
@@ -375,6 +375,14 @@ func selftestInsights() -> Never {
     check(DaySummary(gap).longestMin == 30, "пустой отрезок (ноутбук закрыт) тоже перерыв")
     let uninterrupted = day({ fill(&$0, 840, 975, 1) }, breaks: 0, longest: 1380, version: 1)  // как у вас: движок видел 23 минуты, на деле 135
     check((Insights.score(DaySummary(uninterrupted)) ?? 100) <= 25, "два с лишним часа подряд без перерыва: оценка низкая")
+
+    // Ночной сон раздувал рекорд до 10 ч 31: engine sitting_s растёт, пока экран погашен. Рекорд не больше сидения по шкале.
+    let overnight = day({ fill(&$0, 507, 512, 1); fill(&$0, 559, 587, 1) }, breaks: 2, longest: 37881.8)
+    check(DaySummary(overnight).longestMin == 33, "рекорд не длиннее сидения по шкале (\(DaySummary(overnight).longestMin))")
+    func engineState(_ build: (inout EngineState) -> Void) -> EngineState { var s = EngineState(); build(&s); return s }
+    check(HostModel.longest(100, engineState { $0.sitting = 37000; $0.suspended = true }, minuteOfDay: 600) == 100, "погасший экран рекорд не растит")
+    check(HostModel.longest(100, engineState { $0.sitting = 37000 }, minuteOfDay: 600) == 36000, "рекорд не длиннее прошедшего дня")
+    check(HostModel.longest(100, engineState { $0.sitting = 900 }, minuteOfDay: 600) == 900, "обычный рост рекорда")
 
     let few = day({ fill(&$0, 540, 555, 1) }, breaks: 0, longest: 1200)
     check(Insights.score(DaySummary(few)) == nil, "меньше 20 минут: оценки нет")
