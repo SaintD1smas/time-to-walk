@@ -387,6 +387,7 @@ struct PauseTile: View {
 
 /// Смена за день одной полоской: сидели, ходили, звонки, паузы.
 struct DayChart: View {
+    static var nowOverride: Int?  // для снимков: «сейчас» в минутах суток, чтобы образец дня выглядел одинаково в любое время
     let timeline: [UInt8]
     var onDetails: (() -> Void)?  // тихая ссылка «Докладніше» к подробной статистике
 
@@ -404,7 +405,7 @@ struct DayChart: View {
     /// а не тонкая полоска в шестичасовой шкале в начале дня.
     private var window: (lo: Int, hi: Int) {
         let calendar = Calendar.current
-        let now = calendar.component(.hour, from: Date()) * 60 + calendar.component(.minute, from: Date()) + 1
+        let now = DayChart.nowOverride ?? (calendar.component(.hour, from: Date()) * 60 + calendar.component(.minute, from: Date()) + 1)
         let first = timeline.firstIndex(where: { $0 != 0 }) ?? max(0, now - 30)
         let hi = min(1440, now)
         return (max(0, min(first, hi - 15)), hi)
@@ -566,6 +567,7 @@ struct PopoverView: View {
 
 /// Для проверки вёрстки без экрана: поповер в нескольких состояниях в PNG (--snapshot-popover BASE → BASE_<имя>.png).
 func snapshotPopover(to base: String) -> Never {
+    DayChart.nowOverride = 14 * 60 + 31
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let actions = PopoverActions(resume: {}, walk: {}, settings: {}, stats: {}, openCamera: {})

@@ -17,6 +17,30 @@
 
 > **Не запускайте `vendor/step_away/main.py` напряму.** Це оригінальний Step-Away, він блокує екран, коли ви відходите від столу.
 
+## Знімки екрана
+
+Дані для прикладу, а не справжній день. Кадр камери намальований: справжні кадри ніде не зберігаються.
+
+| Поповер у рядку меню | Час пройтись | Перерва йде |
+|---|---|---|
+| <img src="docs/screenshots/popover.png" width="260"> | <img src="docs/screenshots/popover-overdue.png" width="260"> | <img src="docs/screenshots/popover-break.png" width="260"> |
+
+Картка в куті екрана: нагадування встати, перерва йде, надто близько до екрана.
+
+![Картки](docs/screenshots/cards.png)
+
+Значок у рядку меню: сидите, майже ліміт, перерва, час пройтись, дзвінок, пауза, вас немає, проблема.
+
+![Значок](docs/screenshots/menubar-icon.png)
+
+| Статистика: день | Статистика: тиждень |
+|---|---|
+| <img src="docs/screenshots/stats-day.png" width="400"> | <img src="docs/screenshots/stats-week.png" width="400"> |
+
+| Налаштування | Що бачить камера |
+|---|---|
+| <img src="docs/screenshots/settings.png" width="400"> | <img src="docs/screenshots/camera.png" width="400"> |
+
 ## Стан
 
 - **Працює зараз:** застосунок у рядку меню, встановлений у `/Applications` (значок із кільцем сидіння; клік відкриває
