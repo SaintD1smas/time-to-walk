@@ -469,6 +469,7 @@ final class StatsWindow {
 
 /// Для проверки вёрстки без экрана (--snapshot-stats BASE): образец дня и недели, пишет BASE_day.png и BASE_week.png.
 func snapshotStats(to base: String) -> Never {
+    DayChart.nowOverride = 15 * 60 + 11
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     func sample(_ day: String, _ spec: [(Int, Int, UInt8)], breaks: Int, longest: Double) -> DayStats {
