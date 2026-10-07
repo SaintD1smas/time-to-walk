@@ -19,6 +19,30 @@ only a gentle reminder.
 > **Do not run `vendor/step_away/main.py` directly.** It is the original Step-Away and locks your screen when you
 > step away.
 
+## Screenshots
+
+Sample data, not a real day. The camera picture is a drawn placeholder: real frames are never saved.
+
+| Menu bar popover | Time to walk | Break in progress |
+|---|---|---|
+| <img src="docs/screenshots/popover.png" width="260"> | <img src="docs/screenshots/popover-overdue.png" width="260"> | <img src="docs/screenshots/popover-break.png" width="260"> |
+
+The card in the screen corner: stand-up reminder, break in progress, too close to the screen.
+
+![Cards](docs/screenshots/cards.png)
+
+Menu bar icon states: sitting, almost at the limit, break, time to walk, call, pause, away, problem.
+
+![Menu bar icon](docs/screenshots/menubar-icon.png)
+
+| Statistics: day | Statistics: week |
+|---|---|
+| <img src="docs/screenshots/stats-day.png" width="400"> | <img src="docs/screenshots/stats-week.png" width="400"> |
+
+| Settings | What the camera sees |
+|---|---|
+| <img src="docs/screenshots/settings.png" width="400"> | <img src="docs/screenshots/camera.png" width="400"> |
+
 ## Status
 
 - **Works now:** a menu bar app installed in `/Applications` (an icon with a sitting ring; a click opens a popover with
