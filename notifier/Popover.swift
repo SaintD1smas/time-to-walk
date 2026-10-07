@@ -114,6 +114,13 @@ struct DayStats: Codable {
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
     }
 
+    /// Дольше, чем всего просидено по шкале дня, серия быть не может: всё сверх этого счётчик движка нанёс сном.
+    /// В днях версии 1 и без записей шкала не годится как предел.
+    var maxPlausibleLongest: Double {
+        let sat = timeline.reduce(0) { $0 + ($1 == 1 || $1 == 5 ? 1 : 0) }
+        return version >= 2 && sat > 0 ? Double(sat) * 60 : .infinity
+    }
+
     static func today() -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
@@ -128,7 +135,9 @@ struct DayStats: Codable {
             History.append(stats)  // вчерашний день уходит в историю для недельной статистики
             return DayStats()
         }
-        return stats
+        var fixed = stats
+        fixed.longest = min(fixed.longest, fixed.maxPlausibleLongest)  // рекорд, раздутый ночным сном, как раньше записанный
+        return fixed
     }
 
     func save() {
@@ -160,7 +169,7 @@ final class HostModel: ObservableObject {
             stats.sitting += min(now.timeIntervalSince(last), 3)
         }
         lastTick = now
-        if let sitting = new.sitting { stats.longest = max(stats.longest, sitting) }
+        stats.longest = HostModel.longest(stats.longest, new, minuteOfDay: Calendar.current.component(.hour, from: now) * 60 + Calendar.current.component(.minute, from: now))
         if new.breaks > lastBreaks { stats.breaks += new.breaks - lastBreaks }
         lastBreaks = new.breaks  // после перезапуска движка счётчик начинается с нуля: просто равняемся на него
 
@@ -180,6 +189,14 @@ final class HostModel: ObservableObject {
     }
 
     func flush() { stats.save() }
+
+    /// Рекорд сидения без перерыва из счётчика движка. Пока экран погашен, движок ещё не знает, что вас не было
+    /// (сон, ночь за KeepingYouAwake): его sitting_s растёт всю ночь, поэтому тёмный экран в рекорд не берём,
+    /// а сидеть дольше, чем идёт сегодняшний день, нельзя.
+    static func longest(_ current: Double, _ s: EngineState, minuteOfDay: Int) -> Double {
+        guard let sitting = s.sitting, !s.suspended else { return current }
+        return max(current, min(sitting, Double(minuteOfDay * 60)))
+    }
 
     /// Код минуты для шкалы дня; nil: минуту не записываем (камеры нет, или экран погас и данных нет).
     /// Погасший экран при висящей карточке «пора пройтись»: 6 «без нагляду» (движок такой промежуток в перерыв не зачтёт,
