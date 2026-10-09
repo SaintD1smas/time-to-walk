@@ -156,6 +156,7 @@ def _silence_camera_open(module):
     module.open_camera = quiet_open_camera
 
 
+STAND_CY = 0.33  # центр лица выше этой доли высоты кадра: вы стоите (замер 9 окт: сидя 0,4–0,65, стоя у стола 0,1–0,27)
 FAST_CHECK_S = 0.4     # пока открыто окно «що бачить камера»: плавная картинка
 FAST_LOOP_S = 0.2
 
@@ -198,6 +199,8 @@ def _far_range_monitor(module):
             self.vote = _throttled_vote(module.PresenceVote, self._normal_interval)
             self.desk_share = desk_share
             self.face_share = 0.0  # доля ширины кадра у самого крупного лица на последней проверке; 0: лица нет
+            self.frame_shape = None
+            self.upright = False   # на последней проверке лицо есть, но высоко в кадре: вы стоите
             self.last_boxes = []  # рамки лиц на последней проверке, в пикселях кадра: (x, y, ширина, высота)
             self.checks = 0       # сколько проверок сделано (окно «что бачить камера» присылает кадр на каждую новую)
             self.seen_now = False  # на последней проверке за столом было лицо (без сглаживания, поэтому реагирует за ~3 с)
@@ -208,8 +211,12 @@ def _far_range_monitor(module):
                 self._detector = module.mp.solutions.face_detection.FaceDetection(
                     model_selection=1, min_detection_confidence=module.MIN_DETECTION_CONFIDENCE)
             _, boxes = super()._detect_face(self._detector, frame)
+            self.frame_shape = frame.shape[:2]  # (высота, ширина) кадра: по нему рамки переводятся в доли кадра
             self.face_share = max((w for _, _, w, _ in boxes), default=0) / frame.shape[1]
-            self.seen_now = bool(boxes) and self.face_share >= self.desk_share
+            big = max(boxes, key=lambda b: b[2], default=None)
+            # Стоите у стола: лицо в кадре и не мелкое, но поднялось. За столом это не считается; клавиатура и мышь по-прежнему считаются.
+            self.upright = big is not None and (big[1] + big[3] / 2) / frame.shape[0] < STAND_CY
+            self.seen_now = bool(boxes) and self.face_share >= self.desk_share and not self.upright
             self.last_boxes = list(boxes)
             self.checks += 1
             return self.seen_now, boxes
@@ -786,6 +793,12 @@ class CallGuard:
         self.in_call = False
         self.ended_at = None
 
+    def left(self, now):
+        """Сколько секунд ещё молчать после закончившегося звонка (None: идёт звонок или тишины нет)."""
+        if not self.enabled or self.in_call or self.ended_at is None or now - self.ended_at >= self.after_s:
+            return None
+        return self.after_s - (now - self.ended_at)
+
     def update(self, now, in_call):
         if not self.enabled:
             return False
@@ -918,9 +931,9 @@ class Reminder:
         self.grace = step_away.INPUT_ACTIVITY_GRACE_SECONDS
         self.tracker = SitTracker(args.limit * 60, args.break_min * 60, args.remind_every * 60,
                                   window_s=args.break_window * 60)
+        self._mic_apps = (lambda: input_processes()) if env.mic is None else (lambda: None)
         self.session_file = env.session_file
         self._session_saved = 0.0
-        self._restore_session()
         self.calls = CallGuard(args.after_call * 60, enabled=not args.no_call_detect)
         self.monitor = None
         self.next_start = 0.0
@@ -950,6 +963,7 @@ class Reminder:
         self.encode_fn = env.encode or (lambda frame: jpeg_encoder(step_away.cv2)(frame))  # cv2 берём, когда кадр понадобится
         self._preview_until = 0.0  # до какого момента висит пробная карточка из окна настроек
         self._short_until = 0.0  # до какого момента объяснять, что короткая отлучка не засчитана
+        self._restore_session()  # последним: перекрывает начальные значения (сидение, карточка) сохранёнными
 
     def _make_card(self):
         return self._card_source or (CardWindow(screen=self.args.screen) if CardWindow.available() else None)
@@ -1053,6 +1067,8 @@ class Reminder:
             "seen": self._seen_now,
             "typing": self._typing,
             "quiet": self.quiet and not paused,
+            "in_call": self._in_call,  # микрофон занят прямо сейчас; иначе quiet значит «после звонка», тишина ещё идёт
+            "call_left_s": None if (left := self.calls.left(now)) is None else round(left),
             "paused": paused,
             "walking": self.walk_until > now,
             "idea": self._idea() if self.overdue and self.reminders else None,
@@ -1122,6 +1138,7 @@ class Reminder:
     def _announce_call(self, in_call, quiet):
         if in_call and not self._in_call:
             self.console.event("Дзвінок розпочався: нагадування відкладено.")
+            print(f"Дзвінок розпочався, мікрофон слухає: {self._mic_apps()}", file=sys.stderr, flush=True)  # в engine.log: кто держит микрофон
         elif self._in_call and not in_call:
             after = self.args.after_call
             self.console.event(f"Дзвінок закінчився, мовчу ще {after:g} хв." if after > 0 else "Дзвінок закінчився.")
@@ -1225,6 +1242,8 @@ class Reminder:
             return "○ Камера недоступна, таймер іде як раніше"
         if self._seen_now:
             return "● Бачу вас за столом"
+        if getattr(self.monitor, "upright", False) and not self._typing:
+            return "○ Бачу, що ви стоїте: це перерва"
         if self._typing:
             return "● Бачу, що ви працюєте за комп’ютером"
         return "○ Не бачу вас… перевіряю"
@@ -1375,8 +1394,13 @@ class Reminder:
             data = json.loads(Path(self.session_file).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if isinstance(data, dict):
-            self.tracker.restore(data, self.clock())
+        if isinstance(data, dict) and self.tracker.restore(data, self.clock()):
+            try:  # карточка «пора пройтись» продолжается с того же места: не с размера ×1 и первого повтора
+                if data.get("overdue"):
+                    self.overdue, self.overdue_since = True, float(data["overdue_since"])
+                    self.reminders = max(1, int(data["reminders"]))
+            except (KeyError, TypeError, ValueError):
+                self.overdue, self.overdue_since, self.reminders = False, None, 0
 
     def _save_session(self, now, force=False):
         if self.session_file is None or (not force and now - self._session_saved < SESSION_SAVE_S):
@@ -1386,7 +1410,9 @@ class Reminder:
             path = Path(self.session_file)
             path.parent.mkdir(parents=True, exist_ok=True)
             temp = path.with_suffix(".tmp")
-            temp.write_text(json.dumps(self.tracker.snapshot()), encoding="utf-8")
+            snapshot = {**self.tracker.snapshot(), "overdue": self.overdue, "overdue_since": self.overdue_since,
+                        "reminders": self.reminders}
+            temp.write_text(json.dumps(snapshot), encoding="utf-8")
             os.replace(temp, path)
         except OSError:
             pass
@@ -1471,7 +1497,10 @@ def doctor(args, step_away, out=print, sleep=time.sleep):
             else:
                 cm = distance_cm(share)
                 seen = f"займає {share:.0%} ширини кадру, це приблизно {cm:.0f} см до камери (оцінка груба)"
-                if not found:
+                if not found and getattr(monitor, "upright", False):
+                    out(f"- Обличчя       : знайдено, {seen}, але високо в кадрі: програма вважає, що ви стоїте. "
+                        "Сядьте як зазвичай і запустіть ще раз")
+                elif not found:
                     out(f"- Обличчя       : знайдено, але далеко: {seen}. Поріг «за столом» {args.desk_cm:g} см: далі "
                         "програма вважає, що вас немає. Сядьте ближче або збільште --desk-cm")
                 else:

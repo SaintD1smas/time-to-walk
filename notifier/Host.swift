@@ -165,6 +165,8 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
         if state.paused {
             header.title = "Пауза" + (state.pausedUntil.map { " до " + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? "")
+        } else if state.quiet && !state.inCall && state.callLeft != nil {
+            header.title = "Після дзвінка: тиша ще \(clock(Double(state.callLeft ?? 0)))"
         } else if state.quiet {
             header.title = "Дзвінок: мовчу"
         } else if state.standing {

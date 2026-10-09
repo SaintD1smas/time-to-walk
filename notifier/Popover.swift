@@ -39,6 +39,8 @@ struct EngineState {
     var seen = false
     var typing = false
     var quiet = false
+    var inCall = false          // микрофон занят сейчас; если quiet и не inCall, идёт тишина после звонка
+    var callLeft: Int?          // сколько секунд тишины после звонка осталось
     var paused = false
     var idea: String?
     var pausedUntil: Date?
@@ -70,6 +72,8 @@ struct EngineState {
         seen = (s["seen"] as? Bool) ?? false
         typing = (s["typing"] as? Bool) ?? false
         quiet = (s["quiet"] as? Bool) ?? false
+        inCall = (s["in_call"] as? Bool) ?? false
+        callLeft = (s["call_left_s"] as? Double).map { Int($0) }
         paused = (s["paused"] as? Bool) ?? false
         idea = s["idea"] as? String
         pausedUntil = (s["paused_until"] as? Double).map { Date(timeIntervalSince1970: $0) }
@@ -314,6 +318,12 @@ struct RingDisplay {
             big = "Пауза"
             caption = s.pausedUntil.map { "до " + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? ""
             fraction = ratio
+        } else if s.quiet && !s.inCall && s.callLeft != nil {
+            symbol = "bell.slash.fill"
+            big = "Після дзвінка"
+            caption = "ще \(clockText(Double(s.callLeft ?? 0))) тиші, потім нагадаю"
+            fraction = ratio
+            color = Palette.violet
         } else if s.quiet {
             symbol = "phone.fill"
             big = "Дзвінок"
