@@ -84,7 +84,8 @@ class FakeCard:
         return [call["op"] for call in self.calls]
 
 
-def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None, near=None, screen_off=None):
+def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None, near=None, screen_off=None,
+             session_file=None, clock=None):
     """Приложение с подменёнными камерой, вводом, микрофоном, уведомлениями и карточкой."""
     args = sr.parse_args(["--limit", "1", "--break-min", "1", "--remind-every", "1", "--after-call", "0.5", *argv])
     monitors = list(monitors if monitors is not None else [FakeMonitor()])
@@ -106,6 +107,8 @@ def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None
         near=near if near is not None else FakeCard(),
         encode=lambda frame: (b"JPEGDATA", 640, 480),
         screen_off=screen_off or (lambda: False),
+        session_file=session_file,
+        **({"clock": clock} if clock else {}),
     )
     return Reminder(args, STEP_AWAY, env), made, shown
 
@@ -1462,3 +1465,43 @@ def test_ideas_do_not_repeat_until_the_whole_deck_is_used():
     assert len(ideas) > len(sr.BREAK_IDEAS)
     assert len(set(ideas[:len(sr.BREAK_IDEAS)])) == len(sr.BREAK_IDEAS)  # пока колода не кончилась, повторов нет
     assert all(a != b for a, b in zip(ideas, ideas[1:]))
+
+
+def test_sitting_survives_an_engine_restart(tmp_path):
+    # Перезапуск движка (обновление, сбой) не должен обнулять таймер сидения и открывать лазейку в напоминании.
+    path, now = tmp_path / "session.json", {"t": 0}
+    clock = lambda: now["t"]
+    first, _, _ = make_app("--limit", "10", session_file=path, clock=clock)
+    for t in range(0, 500):
+        now["t"] = t
+        first.step(t)
+    first.close()
+    now["t"] = 520                                             # движок был выключен 20 секунд
+    second, _, _ = make_app("--limit", "10", session_file=path, clock=clock)
+    assert 495 <= second.tracker.sitting_for(520) <= 502        # около 499 с, что было: простой не считается сидением
+    drive(second, 520, 640)
+    assert second.tracker.sitting_for(639) > 590                # продолжает, а не начинает с нуля
+
+
+def test_a_long_gap_between_runs_counts_as_a_break(tmp_path):
+    path, now = tmp_path / "session.json", {"t": 0}
+    clock = lambda: now["t"]
+    first, _, _ = make_app("--limit", "10", session_file=path, clock=clock)
+    for t in range(0, 300):
+        now["t"] = t
+        first.step(t)
+    first.close()
+    now["t"] = 300 + sr.UNOBSERVED_CREDIT_S + 10               # приложение не работало больше получаса
+    second, _, _ = make_app("--limit", "10", session_file=path, clock=clock)
+    second.step(now["t"])
+    assert second.tracker.sitting_for(now["t"]) in (None, 0.0) or second.tracker.sitting_for(now["t"]) < 5
+
+
+def test_a_broken_session_file_is_ignored(tmp_path):
+    path = tmp_path / "session.json"
+    path.write_text("{not json")
+    app, _, _ = make_app(session_file=path)
+    assert app.tracker.sitting_for(0) is None
+    path.write_text('{"session_start": 5, "last_update": "x"}')
+    app, _, _ = make_app(session_file=path)
+    assert app.tracker.sitting_for(0) is None
