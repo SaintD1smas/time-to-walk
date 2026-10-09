@@ -46,13 +46,13 @@ def wait_for(condition, timeout=30):
     return False
 
 
-def small_face_frame(face, share):
+def small_face_frame(face, share, at_y=0.5):
     """Кадр 1280x720, где лицо занимает указанную долю ширины (в исходнике оно 95 из 512 пикселей)."""
     scale = share * 1280 / 95
     resized = cv2.resize(face, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     canvas = np.full((720, 1280, 3), 90, dtype=np.uint8)
     cx, cy = int((177 + 47.5) * scale), int((82 + 47.5) * scale)
-    x0, y0 = 640 - cx, 360 - cy
+    x0, y0 = 640 - cx, int(at_y * 720) - cy
     h, w = resized.shape[:2]
     xs, ys = max(0, x0), max(0, y0)
     xe, ye = min(1280, x0 + w), min(720, y0 + h)
@@ -61,14 +61,14 @@ def small_face_frame(face, share):
 
 
 def test_vendored_monitor_follows_the_face(step_away, face, monkeypatch):
-    source = {"frame": face}
+    source = {"frame": small_face_frame(face, 0.19)}  # лицо на обычной высоте: в исходнике фото оно высоко и считалось бы «стоите»
     monkeypatch.setattr(step_away, "open_camera", lambda index: FakeCap(source))
     monkeypatch.setattr(step_away, "CHECK_INTERVAL_SECONDS", 0.05)
     monitor = step_away.PresenceMonitor()
     monitor.start()
     try:
         assert wait_for(lambda: monitor.vote.settled and monitor.face_present), "лицо на кадре не найдено"
-        source["frame"] = np.zeros_like(face)
+        source["frame"] = np.zeros_like(source["frame"])
         assert wait_for(lambda: not monitor.face_present), "пустой кадр не засчитан как «вас нет»"
     finally:
         monitor.stop()
@@ -105,6 +105,15 @@ def test_far_range_monitor_knows_how_far_you_are_and_ignores_faces_beyond_the_de
     assert 0.05 < monitor.face_share < 0.09               # но расстояние программа знает
 
 
+def test_far_range_monitor_does_not_count_a_standing_face_as_sitting(step_away, face, monkeypatch):
+    # Лицо высоко в кадре (вы встали у стола) не засчитывается за столом, на обычной высоте засчитывается.
+    standing = run_monitor(step_away, monkeypatch, small_face_frame(face, 0.14, at_y=0.2), desk_share=0.09)
+    assert not standing.face_present and standing.upright
+    assert standing.face_share > 0.1                      # лицо при этом видно
+    sitting = run_monitor(step_away, monkeypatch, small_face_frame(face, 0.14, at_y=0.5), desk_share=0.09)
+    assert sitting.face_present and not sitting.upright
+
+
 def test_far_range_monitor_forgets_the_distance_when_nobody_is_there(step_away, face, monkeypatch):
     source = {"frame": face}
     monkeypatch.setattr(step_away, "open_camera", lambda index: FakeCap(source))
@@ -128,7 +137,7 @@ def run_doctor(step_away, monkeypatch, frame, *argv):
 
 
 def test_doctor_reports_how_much_of_the_frame_the_face_takes_and_how_far_you_are(step_away, face, monkeypatch):
-    code, text = run_doctor(step_away, monkeypatch, face)
+    code, text = run_doctor(step_away, monkeypatch, small_face_frame(face, 0.19))
     assert code == 0
     assert re.search(r"Обличчя\s+: знайдено, займає \d+% ширини кадру, це приблизно \d+ см до камери", text)
     assert "Поріг «за столом» 130 см" in text and "запас ×" in text
@@ -244,3 +253,8 @@ def test_doctor_never_touches_system_events(step_away, face, monkeypatch):
     assert code == 0
     assert calls, "уведомление должно было уйти через osascript"
     assert all("System Events" not in " ".join(cmd) for cmd in calls)
+
+
+def test_doctor_says_when_the_face_is_so_high_that_it_counts_as_standing(step_away, face, monkeypatch):
+    code, text = run_doctor(step_away, monkeypatch, small_face_frame(face, 0.14, at_y=0.2))
+    assert "високо в кадрі" in text and "стоїте" in text

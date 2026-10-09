@@ -1505,3 +1505,35 @@ def test_a_broken_session_file_is_ignored(tmp_path):
     path.write_text('{"session_start": 5, "last_update": "x"}')
     app, _, _ = make_app(session_file=path)
     assert app.tracker.sitting_for(0) is None
+
+
+def test_state_tells_a_live_call_from_the_silence_after_it():
+    in_call = {"on": True}
+    app, _, _ = make_app("--after-call", "1", mic=lambda: in_call["on"])
+    drive(app, 0, 30)
+    state = app.state(29)
+    assert state["quiet"] and state["in_call"] and state["call_left_s"] is None
+    in_call["on"] = False
+    drive(app, 30, 50)
+    state = app.state(49)
+    assert state["quiet"] and not state["in_call"] and 35 <= state["call_left_s"] <= 45   # звонок закончился, тишина ещё идёт
+    drive(app, 50, 100)
+    assert not app.state(99)["quiet"] and app.state(99)["call_left_s"] is None
+
+
+def test_the_card_and_its_growth_survive_an_engine_restart(tmp_path):
+    path, now = tmp_path / "session.json", {"t": 0}
+    clock = lambda: now["t"]
+    card = FakeCard()
+    first, _, _ = make_app("--grow-after", "2", session_file=path, clock=clock, card=card)
+    for t in range(0, 330):
+        now["t"] = t
+        first.step(t)
+    assert card.shows()[-1]["scale"] == 1.2                    # карточку уже игнорируют больше четырёх минут
+    first.close()
+    now["t"] = 335
+    card2 = FakeCard()
+    second, _, _ = make_app("--grow-after", "2", session_file=path, clock=clock, card=card2)
+    drive(second, 335, 350)
+    assert card2.is_open and card2.shows()[-1]["scale"] == 1.2  # продолжила с того же размера, а не с ×1
+    assert second.reminders >= 3
