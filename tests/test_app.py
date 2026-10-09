@@ -1449,3 +1449,16 @@ def test_recreated_camera_goes_fast_again_while_the_camera_window_is_open(monkey
     state["off"] = False
     drive(app, 25, 30)
     assert len(made) == 2 and calls.count(True) == 2           # новый монитор тоже получил быстрый режим
+
+
+def test_ideas_do_not_repeat_until_the_whole_deck_is_used():
+    card = FakeCard()
+    app, _, _ = make_app("--remind-every", "0.1", card=card)
+    drive(app, 0, 1500)
+    ideas = []
+    for call in card.shows():
+        if not ideas or call["idea"] != ideas[-1]:
+            ideas.append(call["idea"])
+    assert len(ideas) > len(sr.BREAK_IDEAS)
+    assert len(set(ideas[:len(sr.BREAK_IDEAS)])) == len(sr.BREAK_IDEAS)  # пока колода не кончилась, повторов нет
+    assert all(a != b for a, b in zip(ideas, ideas[1:]))
