@@ -270,11 +270,11 @@ def test_card_grows_while_it_is_ignored():
     drive(app, 0, 100)
     assert {call["scale"] for call in card.shows()} == {1.0}
     drive(app, 100, 200)                                       # прошло больше 2 минут после первого напоминания
-    assert card.shows()[-1]["scale"] == 1.2
+    assert card.shows()[-1]["scale"] == 1.1
     drive(app, 200, 330)
-    assert card.shows()[-1]["scale"] == 1.4
-    drive(app, 330, 600)
-    assert card.shows()[-1]["scale"] == 1.4                    # дальше не растёт
+    assert card.shows()[-1]["scale"] == 1.2                    # каждая ступень чуть больше предыдущей
+    drive(app, 330, 3000)
+    assert card.shows()[-1]["scale"] == 1.8                    # дальше не растёт
 
 
 def test_card_does_not_grow_if_told_not_to():

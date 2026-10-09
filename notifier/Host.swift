@@ -343,7 +343,6 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         model.loginEnabled = SMAppService.mainApp.status == .enabled
         let actions = PopoverActions(
             resume: { [weak self] in self?.engine.send("resume") },
-            walk: { [weak self] in self?.engine.send("walk") },
             settings: { [weak self] in self?.popover?.performClose(nil); self?.openSettings() },
             stats: { [weak self] in self?.popover?.performClose(nil); self?.openStats() },
             openCamera: { [weak self] in self?.openCameraSettings() })

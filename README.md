@@ -69,8 +69,7 @@ pip install -r requirements.txt   # about 0.9 GB: MediaPipe pulls in JAX
 
 **The app.** `Час пройтись.app` lives in `/Applications` and in the menu bar (no Dock icon). The icon is a ring that fills
 as you sit, with the minutes next to it. A click opens the popover: the ring with the time, what the program sees
-("Бачу вас за столом · 78 см"), when it is time to walk an idea and the *Іду гуляти* button (absences from 5 seconds
-count as rest while you walk), a chart of the day (there are deliberately no pause buttons: they were too tempting to press) and today's numbers
+("Бачу вас за столом · 78 см"), when it is time to walk an idea of what to do, a chart of the day (there are deliberately no pause buttons: they were too tempting to press) and today's numbers
 (breaks, sitting, longest session). The gear opens *Налаштування* directly (times, distance to the desk, the card, which screen it
 is shown on, launch at login, the log, quit); changes apply at once, without a restart, and the sitting timer keeps running. A right click on the icon shows a plain menu. A quiet *Докладніше* link under the day chart (or *Статистика за день…* in the menu) opens the statistics window: a day score based on research thresholds (a break about every 30 min, sitting stretches over 30 min, total sitting vs 6 h; the sources are listed in the window; guidance, not medical advice), tips for tomorrow, hourly bars, the score breakdown (tap the score), comparison with yesterday, tips with one-tap fixes (for example a shorter limit), a daily goal of breaks (shown in the popover too), and a week view built from `history.json` (30 days kept; only minute-level numbers, never frames). In the evening (18:00 by default, changeable in settings) a notification brings the day score and the main tip. On the first
 launch macOS asks for camera access for the app itself (not for Terminal) and for notifications. The engine (Python and
@@ -120,7 +119,7 @@ From the terminal the program runs while the window is open; the menu bar app ke
 | `--camera N` | 0 | camera index |
 | `--json`, `--control-stdin` | off | for the menu bar app: events and state as JSON lines, commands `pause [min]`, `resume`, `walk`, `set <key> <value>` (`limit`, `break_min`, `remind_every`, `after_call`, `desk_cm`, `grow_after`, `card`, `screen`, `detect_calls`, `close_cm`, `close_warn`), `calibrate` (measure the usual sitting distance for 10 s and set the close-warning threshold to 3/4 of it), `camview on|off` (stream live frames with face boxes to the *Що бачить камера* window; the camera checks every 0.4 s while it is open, the presence verdict keeps its usual pace), `suspend` / `wake` (the host reports screen off, lock or sleep: the engine closes the camera so the indicator goes out; the unobserved time counts as a break unless the stand-up card was up, you were not seen leaving and it lasted under 30 min), `preview` (a sample card), `quit` on stdin |
 | `--desk-cm CM` | 130 | farther from the camera than this (estimated from the face size) you do not count as being at the desk |
-| `--grow-after MIN` | 10 | the card grows after this many minutes of being ignored, and once more after the same time; 0: never |
+| `--grow-after MIN` | 10 | the card grows a little (10 %) after this many minutes of being ignored, and again after each further such interval, up to 1.8×; 0: never |
 | `--no-card` | off | no card, only notifications |
 | `--close-cm`, `--no-close-warn` | 45 | warn with a small blue card when you stay closer than this to the camera (estimated from face size) for 10 s; at most once per 5 min; silent during the stand-up card and calls |
 | `--debug` | off | print every camera check; frames are saved to `.debug_frames/` |

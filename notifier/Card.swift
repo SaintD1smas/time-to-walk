@@ -102,9 +102,11 @@ private func makeLabel(alpha: CGFloat) -> NSTextField {
     return label
 }
 
-/// Число и единица измерения не должны разрываться переносом строки: «ще 1 / хвилину».
+/// Число и единица измерения, короткие слова и частицы не должны отрываться переносом строки: «ще 1 / хвилину», «хоча / б».
 private func glued(_ text: String) -> String {
     text.replacingOccurrences(of: #"(\d) (?=\p{L})"#, with: "$1\u{00A0}", options: .regularExpression)
+        .replacingOccurrences(of: #"(?<=\s)(\p{L}{1,2}) (?=\p{L})"#, with: "$1\u{00A0}", options: .regularExpression)  // «в», «до», «ви» не остаются в конце строки
+        .replacingOccurrences(of: #" (?=(б|би|ж|же)(\s|\p{P}|$))"#, with: "\u{00A0}", options: .regularExpression)  // частицы «б», «ж» держатся за предыдущим словом
 }
 
 private func height(of label: NSTextField, width: CGFloat) -> CGFloat {

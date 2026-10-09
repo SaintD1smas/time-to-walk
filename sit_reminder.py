@@ -69,7 +69,8 @@ RETRY_MAX_S = 60.0
 FACE_CM = 14.0          # ширина лица взрослого, примерно: по ней и углу обзора камеры оценивается расстояние
 CAMERA_FOV_DEG = 63.0   # горизонтальный угол обзора камеры MacBook, примерно
 DESK_CM = 130           # дальше этого расстояния до камеры считаем, что вы не за столом (в комнате, но не сидите)
-GROW_SCALES = (1.0, 1.2, 1.4)  # размер карточки по ступеням: чем дольше игнорируют, тем крупнее
+GROW_STEP = 0.1   # на сколько карточка крупнее с каждой ступенью (--grow-after минут игнорирования)
+GROW_MAX = 1.8    # выше не растёт
 BREAK_IDEAS = (
     "Ідея: випийте склянку води.",
     "Ідея: потягніться, руки вгору, плечі назад.",
@@ -1166,11 +1167,11 @@ class Reminder:
         return "○ Не бачу вас… перевіряю"
 
     def _card_scale(self, now):
-        """Чем дольше карточку игнорируют, тем она крупнее: через каждые --grow-after минут на ступень."""
+        """Чем дольше карточку игнорируют, тем она крупнее: через каждые --grow-after минут чуть больше (на GROW_STEP), до GROW_MAX."""
         grow_s = self.args.grow_after * 60
         if grow_s <= 0 or self.overdue_since is None:
-            return GROW_SCALES[0]
-        return GROW_SCALES[min(int((now - self.overdue_since) // grow_s), len(GROW_SCALES) - 1)]
+            return 1.0
+        return round(min(GROW_MAX, 1.0 + GROW_STEP * int((now - self.overdue_since) // grow_s)), 2)
 
     def loop_seconds(self):
         """Пауза между шагами: пока смотрят живой кадр, шаги чаще."""

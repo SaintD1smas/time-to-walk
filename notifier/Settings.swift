@@ -311,8 +311,8 @@ struct SettingsView: View {
                         .frame(width: 190)
                     }
                     Rule()
-                    SettingRow("Росте, якщо ігнорувати", "Стає більшою через стільки хвилин") {
-                        StepperPill(value: $model.settings.growAfter, range: 0...60, step: 5, unit: "хв", zeroText: "не росте")
+                    SettingRow("Росте, якщо ігнорувати", "Трохи більшою щоразу через стільки хвилин") {
+                        StepperPill(value: $model.settings.growAfter, range: 0...60, step: 1, unit: "хв", zeroText: "не росте")
                     }
                     Button { actions.preview() } label: { Label("Показати, як це виглядає", systemImage: "eye") }
                         .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.orange))
