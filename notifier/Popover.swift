@@ -231,6 +231,55 @@ struct Tile<Content: View>: View {
     }
 }
 
+/// Карточка-подсказка к графикам: заголовок (когда), строки «цвет · что · сколько». Сама позиционируется над точкой наведения
+/// и не вылезает за края графика.
+struct ChartTooltip: View {
+    struct Row: Identifiable { let id = UUID(); let color: Color; let name: String; let value: String }
+    let title: String
+    let rows: [Row]
+    static let width: CGFloat = 176
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).monospacedDigit()
+            ForEach(rows) { row in
+                HStack(spacing: 7) {
+                    Circle().fill(row.color).frame(width: 8, height: 8)
+                    Text(row.name).font(.system(size: 12, weight: .medium))
+                    Spacer(minLength: 14)
+                    Text(row.value).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                }
+            }
+        }
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .frame(width: ChartTooltip.width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.22), radius: 9, y: 3)
+        )
+    }
+}
+
+/// Слой подсказки над графиком: низ карточки на 8 pt выше верхнего края графика, по горизонтали за курсором, но в пределах графика.
+/// Отдельный слой (не внутри зоны наведения), чтобы карточка не двигала и не перекрывала то, на что наведён курсор.
+struct TooltipLayer<Tip: View>: View {
+    let x: CGFloat
+    let tip: Tip
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomLeading) {
+                tip.offset(x: min(max(x - ChartTooltip.width / 2, 0), max(0, geo.size.width - ChartTooltip.width)), y: -8)
+            }
+            .frame(width: geo.size.width, height: 0, alignment: .bottomLeading)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 struct TileButtonStyle: ButtonStyle {
     var prominent = false
     var tint = Palette.orange
@@ -407,6 +456,7 @@ struct DayChart: View {
     static var nowOverride: Int?  // для снимков: «сейчас» в минутах суток, чтобы образец дня выглядел одинаково в любое время
     let timeline: [UInt8]
     var onDetails: (() -> Void)?  // тихая ссылка «Докладніше» к подробной статистике
+    @State private var hover: (x: CGFloat, code: UInt8, from: Int, to: Int)?
 
     private static func color(_ code: UInt8) -> Color {
         switch code {
@@ -429,6 +479,28 @@ struct DayChart: View {
     }
 
     private func label(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60 % 24, minute % 60) }
+
+    private static func name(_ code: UInt8) -> String {
+        switch code {
+        case 1: return "Сиділи"
+        case 2: return "Перерва, не за столом"
+        case 3: return "Дзвінок"
+        case 5: return "Сиділи понад ліміт"
+        default: return "Пауза"
+        }
+    }
+
+    /// Отрезок одного состояния, на который указывает курсор: границы в минутах суток.
+    private func segment(at x: CGFloat, width: CGFloat, range: (lo: Int, hi: Int)) -> (code: UInt8, from: Int, to: Int)? {
+        guard timeline.count == 1440, width > 0 else { return nil }
+        let minute = range.lo + Int(x / width * CGFloat(range.hi - range.lo))
+        guard minute >= range.lo, minute < range.hi, timeline[minute] != 0 else { return nil }
+        let code = timeline[minute]
+        var from = minute, to = minute + 1
+        while from > 0 && timeline[from - 1] == code { from -= 1 }
+        while to < 1440 && timeline[to] == code { to += 1 }
+        return (code, from, to)
+    }
 
     private func legend(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 4) {
@@ -466,13 +538,37 @@ struct DayChart: View {
                         var j = i
                         while j < range.hi && timeline[j] == code { j += 1 }
                         if code != 0 {
+                            let dimmed = hover.map { !($0.from <= i && j <= $0.to) } ?? false
                             clipped.fill(Path(CGRect(x: CGFloat(i - range.lo) * step, y: 0, width: CGFloat(j - i) * step + 0.5, height: size.height)),
-                                         with: .color(DayChart.color(code)))
+                                         with: .color(DayChart.color(code).opacity(dimmed ? 0.35 : 1)))
                         }
                         i = j
                     }
                 }
                 .frame(height: 16)
+                .overlay(
+                    GeometryReader { geo in
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onContinuousHover { phase in
+                                switch phase {
+                                case .active(let point):
+                                    if let seg = segment(at: point.x, width: geo.size.width, range: range) {
+                                        hover = (point.x, seg.code, seg.from, seg.to)
+                                    } else { hover = nil }
+                                case .ended: hover = nil
+                                }
+                            }
+                    }
+                )
+                .overlay(alignment: .topLeading) {
+                    if let hover = hover {
+                        TooltipLayer(x: hover.x, tip: ChartTooltip(
+                            title: "\(label(hover.from)) – \(label(hover.to))",
+                            rows: [.init(color: DayChart.color(hover.code), name: DayChart.name(hover.code),
+                                         value: spanText(Double((hover.to - hover.from) * 60)))]))
+                    }
+                }
                 HStack {
                     Text(label(range.lo))
                     Spacer()
