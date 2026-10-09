@@ -54,6 +54,8 @@ def find_notifier_app(env=None, folders=None, fallback=None):
 
 
 LOCK_FILE = Path.home() / "Library" / "Application Support" / "Час пройтись" / "engine.lock"
+SESSION_FILE = LOCK_FILE.with_name("session.json")  # таймер сидения переживает перезапуск движка
+SESSION_SAVE_S = 10  # как часто сохранять: после аварийного завершения теряется не больше этого
 NOTIFIER_APP = find_notifier_app()  # ./notifier/build.sh собирает в проект, ./notifier/build.sh --install кладёт в /Applications
 
 DEFAULT_LIMIT_MIN = 45
@@ -283,6 +285,35 @@ class SitTracker:
         self.paused_s = 0.0
         self.recent = []  # закрытые отлучки (start, end), которые идут в зачёт перерыва
         self.last_reminder = None
+
+    def snapshot(self):
+        """Состояние сессии для файла: после перезапуска движка таймер продолжается, а не начинается с нуля."""
+        return {"session_start": self.session_start, "absent_since": self.absent_since, "paused_s": self.paused_s,
+                "recent": [list(pair) for pair in self.recent], "last_reminder": self.last_reminder,
+                "last_update": self.last_update}
+
+    def restore(self, data, now, credit_after_s=UNOBSERVED_CREDIT_S):
+        """Продолжить сохранённую сессию. Время, пока движок не работал, не сидение: до credit_after_s оно просто
+        вычитается (ни сидения, ни отдыха), дольше (сон, выключенный Mac, закрытое приложение) идёт как отлучка.
+        Если вас не было и в момент сохранения, отлучка продолжается."""
+        try:
+            start = data["session_start"]
+            last = float(data["last_update"])
+            if start is None or not 0 <= now - last <= 7 * 86400 or start > last:
+                return False
+            absent = data["absent_since"]
+            recent = [(float(a), float(b)) for a, b in data["recent"]]
+            paused = float(data["paused_s"])
+            reminder = data["last_reminder"]
+            start = float(start)
+            absent = None if absent is None else float(absent)
+            reminder = None if reminder is None else float(reminder)
+        except (KeyError, TypeError, ValueError):
+            return False
+        self.session_start, self.absent_since, self.paused_s = start, absent, paused
+        self.recent, self.last_reminder = recent, reminder
+        self.unobserved(last, now, credit=absent is not None or now - last >= credit_after_s)
+        return True
 
     def sitting_for(self, now):
         """Секунды сидения в текущей сессии или None, если сессии нет."""
@@ -859,6 +890,7 @@ class Env:
     screen_off: Optional[Callable] = None  # погашен или заблокирован ли экран (тогда камера закрыта)
     encode: Optional[Callable] = None    # кадр -> (jpeg, ширина, высота) для окна «что бачить камера»
     near: Optional[object] = None        # отдельная маленькая карточка «вы близко к экрану»
+    session_file: Optional[Path] = None  # где хранить сидение между запусками; None: не хранить (тесты)
     commands: Optional[Callable] = None  # откуда брать команды хозяина; по умолчанию stdin при --control-stdin
     lock: Optional[Callable] = None      # как занять блокировку «движок уже работает»; None из lock() значит занято
 
@@ -886,6 +918,9 @@ class Reminder:
         self.grace = step_away.INPUT_ACTIVITY_GRACE_SECONDS
         self.tracker = SitTracker(args.limit * 60, args.break_min * 60, args.remind_every * 60,
                                   window_s=args.break_window * 60)
+        self.session_file = env.session_file
+        self._session_saved = 0.0
+        self._restore_session()
         self.calls = CallGuard(args.after_call * 60, enabled=not args.no_call_detect)
         self.monitor = None
         self.next_start = 0.0
@@ -1032,6 +1067,7 @@ class Reminder:
         for line in self.commands_fn():
             if line:
                 self.handle_command(line, now)
+        self._save_session(now)
         if self.walk_until and now >= self.walk_until:  # прогулка закончилась: снова обычный минимум отлучки
             self.tracker.min_away_s = min(MIN_AWAY_S, self.tracker.break_s)
             self.walk_until = 0.0
@@ -1332,7 +1368,31 @@ class Reminder:
         self.overdue, self.overdue_since = False, None
         self._walking = False
 
+    def _restore_session(self):
+        if self.session_file is None:
+            return
+        try:
+            data = json.loads(Path(self.session_file).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict):
+            self.tracker.restore(data, self.clock())
+
+    def _save_session(self, now, force=False):
+        if self.session_file is None or (not force and now - self._session_saved < SESSION_SAVE_S):
+            return
+        self._session_saved = now
+        try:
+            path = Path(self.session_file)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(self.tracker.snapshot()), encoding="utf-8")
+            os.replace(temp, path)
+        except OSError:
+            pass
+
     def close(self):
+        self._save_session(self.clock(), force=True)
         if self.card is not None:
             self.card.close()
         if self.near is not None:
@@ -1348,7 +1408,7 @@ class Reminder:
 
 
 def run(args, step_away, env=None):
-    env = env or Env()
+    env = env or Env(session_file=SESSION_FILE)
     instance_lock = (env.lock or acquire_instance_lock)()  # держим до конца работы
     if instance_lock is None:
         (env.console or (JsonConsole() if args.json else Console())).event(
