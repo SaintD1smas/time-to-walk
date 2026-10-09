@@ -102,6 +102,11 @@ private func makeLabel(alpha: CGFloat) -> NSTextField {
     return label
 }
 
+/// Число и единица измерения не должны разрываться переносом строки: «ще 1 / хвилину».
+private func glued(_ text: String) -> String {
+    text.replacingOccurrences(of: #"(\d) (?=\p{L})"#, with: "$1\u{00A0}", options: .regularExpression)
+}
+
 private func height(of label: NSTextField, width: CGFloat) -> CGFloat {
     guard !label.stringValue.isEmpty, let cell = label.cell else { return 0 }
     return ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: CGFloat.greatestFiniteMagnitude)).height)
@@ -146,10 +151,10 @@ private final class CardPanel {
         idea.font = NSFont.systemFont(ofSize: 12 * k, weight: .regular)
         status.font = NSFont.monospacedDigitSystemFont(ofSize: 12 * k, weight: .semibold)
 
-        title.stringValue = state.title
-        body.stringValue = state.body
-        idea.stringValue = state.idea
-        status.stringValue = state.status
+        title.stringValue = glued(state.title)
+        body.stringValue = glued(state.body)
+        idea.stringValue = glued(state.idea)
+        status.stringValue = glued(state.status)
         bar.value = state.progress
         switch state.mode {
         case "alert": background.top = alertTop; background.bottom = alertBottom; background.glyphName = "figure.walk"
