@@ -1537,3 +1537,10 @@ def test_the_card_and_its_growth_survive_an_engine_restart(tmp_path):
     drive(second, 335, 350)
     assert card2.is_open and card2.shows()[-1]["scale"] == 1.2  # продолжила с того же размера, а не с ×1
     assert second.reminders >= 3
+
+
+def test_break_ideas_are_unique_short_and_in_the_same_format():
+    ideas = sr.BREAK_IDEAS
+    assert len(ideas) >= 100 and len(set(ideas)) == len(ideas)
+    assert all(i.startswith("Ідея: ") and i.endswith(".") and len(i) <= 75 for i in ideas), \
+        [i for i in ideas if len(i) > 75 or not i.startswith("Ідея: ")]
