@@ -40,7 +40,6 @@ struct EngineState {
     var typing = false
     var quiet = false
     var paused = false
-    var walking = false
     var idea: String?
     var pausedUntil: Date?
     var distance: Int?
@@ -72,7 +71,6 @@ struct EngineState {
         typing = (s["typing"] as? Bool) ?? false
         quiet = (s["quiet"] as? Bool) ?? false
         paused = (s["paused"] as? Bool) ?? false
-        walking = (s["walking"] as? Bool) ?? false
         idea = s["idea"] as? String
         pausedUntil = (s["paused_until"] as? Double).map { Date(timeIntervalSince1970: $0) }
         distance = (s["distance_cm"] as? Double).map { Int($0) }
@@ -210,7 +208,6 @@ final class HostModel: ObservableObject {
 
 struct PopoverActions {
     var resume: () -> Void
-    var walk: () -> Void
     var settings: () -> Void
     var stats: () -> Void
     var openCamera: () -> Void
@@ -408,28 +405,17 @@ struct StatusPill: View {
     }
 }
 
-/// Когда пора пройтись: идея и кнопка «Іду гуляти».
+/// Когда пора пройтись: идея, что сделать.
 struct NowTile: View {
     let state: EngineState
-    let walk: () -> Void
 
     var body: some View {
         Tile {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "lightbulb.fill").foregroundStyle(Palette.orange).font(.callout)
-                    Text((state.idea ?? "Ідея: пройдіться до кухні й назад.").replacingOccurrences(of: "Ідея: ", with: "").capitalizedFirst)
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if state.walking {
-                    Label("Прогулянка почалась: відлучки від 5 с зараховуються", systemImage: "checkmark.circle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(Palette.green)
-                } else {
-                    Button { walk() } label: { Label("Іду гуляти", systemImage: "figure.walk") }
-                        .buttonStyle(TileButtonStyle(prominent: true))
-                }
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "lightbulb.fill").foregroundStyle(Palette.orange).font(.callout)
+                Text((state.idea ?? "Ідея: пройдіться до кухні й назад.").replacingOccurrences(of: "Ідея: ", with: "").capitalizedFirst)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -666,7 +652,7 @@ struct PopoverView: View {
             } else {
                 RingView(display: RingDisplay(model.state))
                 StatusPill(state: model.state)
-                if model.state.overdue && model.state.away == nil { NowTile(state: model.state, walk: actions.walk) }
+                if model.state.overdue && model.state.away == nil { NowTile(state: model.state) }
                 if model.state.paused { PauseTile(actions: actions) }
             }
             DayChart(timeline: model.stats.timeline, onDetails: actions.stats)
@@ -683,7 +669,7 @@ func snapshotPopover(to base: String) -> Never {
     DayChart.nowOverride = 14 * 60 + 31
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let actions = PopoverActions(resume: {}, walk: {}, settings: {}, stats: {}, openCamera: {})
+    let actions = PopoverActions(resume: {}, settings: {}, stats: {}, openCamera: {})
 
     func state(_ patch: (inout EngineState) -> Void) -> EngineState {
         var s = EngineState()
