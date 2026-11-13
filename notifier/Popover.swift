@@ -440,6 +440,8 @@ extension String {
 struct PauseTile: View {
     let actions: PopoverActions
     var paused = true
+    @State private var custom = false
+    @State private var minutes = 20
 
     /// Минут до конца суток: «до кінця дня».
     private var minutesToMidnight: Int {
@@ -447,18 +449,39 @@ struct PauseTile: View {
         return max(1, Int((Calendar.current.startOfDay(for: now).addingTimeInterval(86400).timeIntervalSince(now) / 60).rounded(.up)))
     }
 
+    private func start(_ minutes: Int) {
+        custom = false
+        actions.pause(minutes)
+    }
+
     var body: some View {
         Tile {
             if paused {
                 Button { actions.resume() } label: { Label("Продовжити", systemImage: "play.fill") }
                     .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+            } else if custom {
+                HStack(spacing: 8) {
+                    Image(systemName: "pause.fill").foregroundStyle(.secondary)
+                    Stepper(value: $minutes, in: 1...720, step: minutes >= 60 ? 15 : 5) {
+                        Text(minutes >= 60 ? "\(minutes / 60) год \(minutes % 60) хв" : "\(minutes) хв")
+                            .font(.callout.weight(.medium)).monospacedDigit()
+                    }
+                    Button("Почати") { start(minutes) }.buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+                        .fixedSize()
+                    Button { custom = false } label: { Image(systemName: "xmark").foregroundStyle(.secondary) }.buttonStyle(.plain)
+                }
             } else {
                 Menu {
-                    Button("На 15 хвилин") { actions.pause(15) }
-                    Button("На годину") { actions.pause(60) }
-                    Button("До кінця дня") { actions.pause(minutesToMidnight) }
+                    Button("На 5 хвилин") { start(5) }
+                    Button("На 15 хвилин") { start(15) }
+                    Button("На 30 хвилин") { start(30) }
+                    Button("На годину") { start(60) }
+                    Button("На 2 години") { start(120) }
+                    Button("До кінця дня") { start(minutesToMidnight) }
+                    Divider()
+                    Button("Свій час…") { custom = true }
                 } label: {
-                    Label("Пауза", systemImage: "pause.fill").font(.callout.weight(.medium)).frame(maxWidth: .infinity)
+                    Label("Пауза", systemImage: "pause.fill").font(.callout.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
