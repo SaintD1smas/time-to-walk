@@ -717,8 +717,8 @@ def test_without_per_process_info_the_old_device_level_answer_is_used(monkeypatc
 
 def test_ignored_apps_can_be_extended_from_the_command_line():
     args = sr.parse_args(["--ignore-mic-app", "Wispr Flow", "--ignore-mic-app", "SuperWhisper"])
-    assert sr.ignored_mic_apps(args) == ("Handy", "Wispr Flow", "SuperWhisper")
-    assert sr.ignored_mic_apps(sr.parse_args([])) == ("Handy",)
+    assert sr.ignored_mic_apps(args) == (*sr.MIC_IGNORED_APPS, "Wispr Flow", "SuperWhisper")
+    assert sr.ignored_mic_apps(sr.parse_args([])) == sr.MIC_IGNORED_APPS
 
 
 def test_a_custom_ignored_app_is_matched_by_its_bundle_folder(monkeypatch):
@@ -1544,3 +1544,11 @@ def test_break_ideas_are_unique_short_and_in_the_same_format():
     assert len(ideas) >= 100 and len(set(ideas)) == len(ideas)
     assert all(i.startswith("Ідея: ") and i.endswith(".") and len(i) <= 75 for i in ideas), \
         [i for i in ideas if len(i) > 75 or not i.startswith("Ідея: ")]
+
+
+def test_ignored_mic_apps_match_bundles_and_plain_binaries():
+    ignored = sr.MIC_IGNORED_APPS
+    assert sr._is_ignored("/Applications/Handy.app/Contents/MacOS/handy", ignored)
+    assert sr._is_ignored("/Users/x/Claudecode/dualaudio/DualAudioSender", ignored)       # голый бинарь без .app
+    assert not sr._is_ignored("/Applications/Telegram.app/Contents/MacOS/Telegram", ignored)
+    assert not sr._is_ignored("/Applications/Google Chrome.app/Contents/Frameworks/Helper", ignored)
