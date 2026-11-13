@@ -460,15 +460,19 @@ struct PauseTile: View {
                 Button { actions.resume() } label: { Label("Продовжити", systemImage: "play.fill") }
                     .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
             } else if custom {
-                HStack(spacing: 8) {
-                    Image(systemName: "pause.fill").foregroundStyle(.secondary)
-                    Stepper(value: $minutes, in: 1...720, step: minutes >= 60 ? 15 : 5) {
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pause.fill").foregroundStyle(.secondary)
+                        Text("Пауза на").font(.callout).foregroundStyle(.secondary)
+                        Spacer()
                         Text(minutes >= 60 ? "\(minutes / 60) год \(minutes % 60) хв" : "\(minutes) хв")
-                            .font(.callout.weight(.medium)).monospacedDigit()
+                            .font(.callout.weight(.semibold)).monospacedDigit()
+                        Stepper("", value: $minutes, in: 1...720, step: minutes >= 60 ? 15 : 5).labelsHidden()
                     }
-                    Button("Почати") { start(minutes) }.buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
-                        .fixedSize()
-                    Button { custom = false } label: { Image(systemName: "xmark").foregroundStyle(.secondary) }.buttonStyle(.plain)
+                    HStack(spacing: 8) {
+                        Button("Скасувати") { custom = false }.buttonStyle(TileButtonStyle())
+                        Button("Почати") { start(minutes) }.buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+                    }
                 }
             } else {
                 Menu {
