@@ -211,6 +211,7 @@ final class HostModel: ObservableObject {
 }
 
 struct PopoverActions {
+    var pause: (Int) -> Void = { _ in }  // минуты
     var resume: () -> Void
     var settings: () -> Void
     var stats: () -> Void
@@ -438,11 +439,30 @@ extension String {
 /// Паузы из интерфейса убраны (чтобы не было соблазна). Плитка нужна лишь затем, чтобы снять уже идущую паузу.
 struct PauseTile: View {
     let actions: PopoverActions
+    var paused = true
+
+    /// Минут до конца суток: «до кінця дня».
+    private var minutesToMidnight: Int {
+        let now = Date()
+        return max(1, Int((Calendar.current.startOfDay(for: now).addingTimeInterval(86400).timeIntervalSince(now) / 60).rounded(.up)))
+    }
 
     var body: some View {
         Tile {
-            Button { actions.resume() } label: { Label("Продовжити", systemImage: "play.fill") }
-                .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+            if paused {
+                Button { actions.resume() } label: { Label("Продовжити", systemImage: "play.fill") }
+                    .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+            } else {
+                Menu {
+                    Button("На 15 хвилин") { actions.pause(15) }
+                    Button("На годину") { actions.pause(60) }
+                    Button("До кінця дня") { actions.pause(minutesToMidnight) }
+                } label: {
+                    Label("Пауза", systemImage: "pause.fill").font(.callout.weight(.medium)).frame(maxWidth: .infinity)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+            }
         }
     }
 }
@@ -663,7 +683,7 @@ struct PopoverView: View {
                 RingView(display: RingDisplay(model.state))
                 StatusPill(state: model.state)
                 if model.state.overdue && model.state.away == nil { NowTile(state: model.state) }
-                if model.state.paused { PauseTile(actions: actions) }
+                PauseTile(actions: actions, paused: model.state.paused)
             }
             DayChart(timeline: model.stats.timeline, onDetails: actions.stats)
             StatsTiles(stats: model.stats, goal: model.goal)

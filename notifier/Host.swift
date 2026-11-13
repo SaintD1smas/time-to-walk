@@ -344,6 +344,7 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         model.loginEnabled = SMAppService.mainApp.status == .enabled
         let actions = PopoverActions(
+            pause: { [weak self] minutes in self?.engine.send("pause \(minutes)") },
             resume: { [weak self] in self?.engine.send("resume") },
             settings: { [weak self] in self?.popover?.performClose(nil); self?.openSettings() },
             stats: { [weak self] in self?.popover?.performClose(nil); self?.openStats() },
