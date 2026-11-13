@@ -759,7 +759,7 @@ def _read_uint32(lib, obj, selector):
     return value.value if status == 0 else None
 
 
-MIC_IGNORED_APPS = ("Handy",)  # диктовка: микрофон занят, но это не звонок (добавлять: --ignore-mic-app)
+MIC_IGNORED_APPS = ("Handy", "DualAudioSender")  # диктовка и свои передатчики звука: микрофон занят постоянно, но это не звонок (добавлять: --ignore-mic-app)
 
 
 def _device_in_use():
@@ -805,7 +805,9 @@ def input_processes():
 
 
 def _is_ignored(path, ignored):
-    return any(f"/{name}.app/".lower() in path.lower() for name in ignored)
+    """Приложение из списка по имени пакета (/Имя.app/) или просто бинарь с таким именем (/путь/Имя)."""
+    lowered = path.lower()
+    return any(f"/{name}.app/".lower() in lowered or lowered.rsplit("/", 1)[-1] == name.lower() for name in ignored)
 
 
 def _screen_locked(cg):
