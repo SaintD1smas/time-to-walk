@@ -437,10 +437,29 @@ extension String {
 }
 
 /// Паузы из интерфейса убраны (чтобы не было соблазна). Плитка нужна лишь затем, чтобы снять уже идущую паузу.
+/// Чип быстрого выбора: мягкая плитка, при наведении подсвечивается синим.
+struct ChipStyle: ButtonStyle {
+    var tint = Palette.blue
+    @State private var hover = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .foregroundStyle(hover ? tint : Color.primary)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(hover ? tint.opacity(0.14) : Color.primary.opacity(configuration.isPressed ? 0.14 : 0.07)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(hover ? tint.opacity(0.45) : .clear, lineWidth: 1))
+            .onHover { hover = $0 }
+    }
+}
+
 struct PauseTile: View {
+    enum Mode { case closed, options, custom }
     let actions: PopoverActions
     var paused = true
-    @State private var custom = false
+    static var previewMode: Mode?  // только для снимков вёрстки
+    @State private var mode = PauseTile.previewMode ?? Mode.closed
     @State private var minutes = 20
 
     /// Минут до конца суток: «до кінця дня».
@@ -450,8 +469,19 @@ struct PauseTile: View {
     }
 
     private func start(_ minutes: Int) {
-        custom = false
+        mode = .closed
         actions.pause(minutes)
+    }
+
+    private var customText: String { minutes >= 60 ? "\(minutes / 60) год \(minutes % 60) хв" : "\(minutes) хв" }
+
+    private func header(_ title: String) -> some View {
+        HStack {
+            Label(title, systemImage: "pause.fill").font(.footnote).foregroundStyle(.secondary)
+            Spacer()
+            Button { mode = .closed } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary) }
+                .buttonStyle(.plain)
+        }
     }
 
     var body: some View {
@@ -459,36 +489,49 @@ struct PauseTile: View {
             if paused {
                 Button { actions.resume() } label: { Label("Продовжити", systemImage: "play.fill") }
                     .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
-            } else if custom {
-                VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "pause.fill").foregroundStyle(.secondary)
-                        Text("Пауза на").font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(minutes >= 60 ? "\(minutes / 60) год \(minutes % 60) хв" : "\(minutes) хв")
-                            .font(.callout.weight(.semibold)).monospacedDigit()
-                        Stepper("", value: $minutes, in: 1...720, step: minutes >= 60 ? 15 : 5).labelsHidden()
-                    }
-                    HStack(spacing: 8) {
-                        Button("Скасувати") { custom = false }.buttonStyle(TileButtonStyle())
-                        Button("Почати") { start(minutes) }.buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
-                    }
-                }
             } else {
-                Menu {
-                    Button("На 5 хвилин") { start(5) }
-                    Button("На 15 хвилин") { start(15) }
-                    Button("На 30 хвилин") { start(30) }
-                    Button("На годину") { start(60) }
-                    Button("На 2 години") { start(120) }
-                    Button("До кінця дня") { start(minutesToMidnight) }
-                    Divider()
-                    Button("Свій час…") { custom = true }
-                } label: {
-                    Label("Пауза", systemImage: "pause.fill").font(.callout.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
+                switch mode {
+                case .closed:
+                    Button { mode = .options } label: {
+                        HStack {
+                            Label("Пауза", systemImage: "pause.fill").font(.callout.weight(.medium))
+                            Spacer()
+                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                case .options:
+                    VStack(spacing: 10) {
+                        header("Поставити на паузу на…")
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                            Button("5 хв") { start(5) }
+                            Button("15 хв") { start(15) }
+                            Button("30 хв") { start(30) }
+                            Button("1 год") { start(60) }
+                            Button("2 год") { start(120) }
+                            Button("Свій час") { mode = .custom }
+                        }
+                        .buttonStyle(ChipStyle())
+                        Button { start(minutesToMidnight) } label: { Label("До кінця дня", systemImage: "moon.stars") }
+                            .buttonStyle(ChipStyle(tint: Palette.violet))
+                    }
+                case .custom:
+                    VStack(spacing: 12) {
+                        header("Своя пауза")
+                        HStack(spacing: 12) {
+                            Button { minutes = max(1, minutes - (minutes > 60 ? 15 : 5)) } label: { Image(systemName: "minus") }
+                                .buttonStyle(ChipStyle()).frame(width: 44)
+                            Text(customText)
+                                .font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
+                                .frame(maxWidth: .infinity)
+                            Button { minutes = min(720, minutes + (minutes >= 60 ? 15 : 5)) } label: { Image(systemName: "plus") }
+                                .buttonStyle(ChipStyle()).frame(width: 44)
+                        }
+                        Button("Почати паузу") { start(minutes) }
+                            .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+                    }
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
             }
         }
     }
@@ -750,6 +793,8 @@ func snapshotPopover(to base: String) -> Never {
         ("credit", state { $0.sitting = 1500; $0.progress = 190; $0.seen = true; $0.distance = 80 }, nil),
         ("glance", state { $0.sitting = 1500; $0.away = 12; $0.progress = 12 }, nil),
         ("shortday", state { $0.sitting = 1200; $0.seen = true; $0.distance = 80 }, nil),
+        ("pause_options", state { $0.sitting = 1932; $0.seen = true; $0.distance = 78 }, nil),
+        ("pause_custom", state { $0.sitting = 1932; $0.seen = true; $0.distance = 78 }, nil),
         ("paused", state { $0.sitting = 600; $0.paused = true; $0.pausedUntil = Date().addingTimeInterval(3000); $0.typing = true }, nil),
         ("problem", EngineState(), "Камеру не дозволено. Без неї програма не бачить, чи ви за столом."),
     ]
@@ -766,6 +811,7 @@ func snapshotPopover(to base: String) -> Never {
         model.stats = DayStats(day: DayStats.today(), breaks: 3, sitting: 15000, longest: 3120, timeline: shown)
         model.problem = problem
         model.problemIsCamera = problem != nil
+        PauseTile.previewMode = name == "pause_options" ? .options : name == "pause_custom" ? .custom : nil
         let hosting = NSHostingView(rootView: PopoverView(model: model, actions: actions))
         hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
