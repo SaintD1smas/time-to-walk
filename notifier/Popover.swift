@@ -475,13 +475,18 @@ struct PauseTile: View {
 
     private var customText: String { minutes >= 60 ? "\(minutes / 60) год \(minutes % 60) хв" : "\(minutes) хв" }
 
+    /// Заголовок раскрытой плитки: вся строка кнопка, нажатие сворачивает (как «Пауза» в свёрнутом виде), попадать в крестик не нужно.
     private func header(_ title: String) -> some View {
-        HStack {
-            Label(title, systemImage: "pause.fill").font(.footnote).foregroundStyle(.secondary)
-            Spacer()
-            Button { mode = .closed } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary) }
-                .buttonStyle(.plain)
+        Button { mode = .closed } label: {
+            HStack {
+                Label(title, systemImage: "pause.fill").font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     var body: some View {
