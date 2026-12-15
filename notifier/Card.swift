@@ -36,7 +36,7 @@ private let nearBottom = NSColor(calibratedRed: 0.12, green: 0.31, blue: 0.66, a
 private var chimeSound: NSSound?  // держим ссылку, пока звук играет
 
 private struct CardState {
-    var title = "Час пройтись"
+    var title = tr("Час пройтись")
     var body = ""
     var idea = ""
     var status = ""

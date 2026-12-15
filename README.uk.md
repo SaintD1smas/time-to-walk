@@ -1,13 +1,25 @@
-# Час пройтись
+# Час пройтись (Time to Walk)
+
+[![CI](https://github.com/SaintD1smas/time-to-walk/actions/workflows/ci.yml/badge.svg)](https://github.com/SaintD1smas/time-to-walk/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: macOS 12+](https://img.shields.io/badge/platform-macOS%2012%2B-lightgrey)
+![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
 [English](README.md) · **Українська**
+
+Застосунок у рядку меню macOS: стежить через камеру MacBook, як довго ви сидите, і нагадує пройтись. Усе працює на
+вашому Mac: без облікових записів, без мережі, кадри не зберігаються.
 
 Стежить через камеру MacBook, як довго ви сидите за столом без перерви, і якщо засиділися, показує в куті екрана
 помаранчеву картку: вона висить поверх вікон, її не можна змахнути, показує, чи бачить вас програма за столом, стає
 зеленою, щойно програма вирішила, що ви встали, трохи росте, якщо її ігнорувати, і зникає сама, коли перерву зараховано
-(на кожне нагадування грає звук). Під час дзвінків мовчить. Інтерфейс українською.
+(на кожне нагадування грає звук). Під час дзвінків мовчить.
 
-Автор: [SaintD1smas](https://github.com/SaintD1smas)
+**Мова.** За замовчуванням англійська, українська вбудована. Перемикається в *Налаштування → Програма → Language / Мова*
+(застосунок перезапуститься), або запустіть рушій з `--lang uk` / `PORA_LANG=uk`. Знімки екрана нижче показують
+український інтерфейс.
+
+Автор: [SaintD1smas](https://github.com/SaintD1smas). Ліцензія: [MIT](LICENSE).
 
 Визначення присутності не написане з нуля: використано проєкт [Step-Away](https://github.com/Tarun5v/Step-Away) (MIT),
 звідти беруться камера, розпізнавання обличчя через MediaPipe і згладжування за кількома кадрами. Його код лежить у
@@ -198,7 +210,11 @@ python -m pytest tests -q
 (`tests/test_detector.py`) пропускається, якщо не встановлено mediapipe; для неї в `tests/fixtures/` лежить фото NASA
 у суспільному надбанні.
 
+## Участь у проєкті
+
+Звіти про помилки, переклади й pull request вітаються: дивіться [CONTRIBUTING.md](CONTRIBUTING.md) (англійською). Про вразливості: [SECURITY.md](SECURITY.md).
+
 ## Автор і ліцензії
 
-Автор: [SaintD1smas](https://github.com/SaintD1smas). Ліцензію для власного коду проєкту ще не обрано.
+Автор: [SaintD1smas](https://github.com/SaintD1smas). Власний код проєкту під ліцензією [MIT](LICENSE).
 `vendor/step_away/`: © Step-Away, ліцензія MIT, дивіться `vendor/step_away/LICENSE` і `vendor/step_away/UPSTREAM.md`.
