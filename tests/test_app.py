@@ -1462,8 +1462,8 @@ def test_ideas_do_not_repeat_until_the_whole_deck_is_used():
     for call in card.shows():
         if not ideas or call["idea"] != ideas[-1]:
             ideas.append(call["idea"])
-    assert len(ideas) > len(sr.BREAK_IDEAS)
-    assert len(set(ideas[:len(sr.BREAK_IDEAS)])) == len(sr.BREAK_IDEAS)  # пока колода не кончилась, повторов нет
+    assert len(ideas) > sr.IDEA_COUNT
+    assert len(set(ideas[:sr.IDEA_COUNT])) == sr.IDEA_COUNT  # пока колода не кончилась, повторов нет
     assert all(a != b for a, b in zip(ideas, ideas[1:]))
 
 
@@ -1539,11 +1539,16 @@ def test_the_card_and_its_growth_survive_an_engine_restart(tmp_path):
     assert second.reminders >= 3
 
 
-def test_break_ideas_are_unique_short_and_in_the_same_format():
-    ideas = sr.BREAK_IDEAS
+@pytest.mark.parametrize("lang", ["uk", "en"])
+def test_break_ideas_are_unique_short_and_in_the_same_format(lang):
+    import l10n
+
+    l10n.set_language(lang)
+    ideas = [sr.break_idea(i) for i in range(sr.IDEA_COUNT)]
+    prefix = "Ідея: " if lang == "uk" else "Idea: "
     assert len(ideas) >= 100 and len(set(ideas)) == len(ideas)
-    assert all(i.startswith("Ідея: ") and i.endswith(".") and len(i) <= 75 for i in ideas), \
-        [i for i in ideas if len(i) > 75 or not i.startswith("Ідея: ")]
+    assert all(i.startswith(prefix) and i.endswith(".") and len(i) <= 80 for i in ideas), \
+        [i for i in ideas if len(i) > 80 or not i.startswith(prefix)]
 
 
 def test_ignored_mic_apps_match_bundles_and_plain_binaries():

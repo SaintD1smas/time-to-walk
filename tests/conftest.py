@@ -9,6 +9,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 @pytest.fixture(autouse=True)
+def ukrainian_unless_told_otherwise(monkeypatch):
+    """Большинство тестов написано против украинских текстов (так программа говорила до перевода). Английский по
+    умолчанию и выбор языка проверяет tests/test_l10n.py: он сам убирает эту переменную."""
+    import l10n
+
+    monkeypatch.setenv("PORA_LANG", "uk")
+    l10n.set_language("uk")
+    yield
+    l10n.set_language(None)
+
+
+@pytest.fixture(autouse=True)
 def no_real_notifications(monkeypatch, tmp_path):
     """Тесты не показывают настоящих уведомлений и окон, даже если приложение-уведомитель у вас собрано.
 

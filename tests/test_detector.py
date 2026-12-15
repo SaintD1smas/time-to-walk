@@ -258,3 +258,19 @@ def test_doctor_never_touches_system_events(step_away, face, monkeypatch):
 def test_doctor_says_when_the_face_is_so_high_that_it_counts_as_standing(step_away, face, monkeypatch):
     code, text = run_doctor(step_away, monkeypatch, small_face_frame(face, 0.14, at_y=0.2))
     assert "високо в кадрі" in text and "стоїте" in text
+
+
+def test_doctor_speaks_english_by_default(step_away, face, monkeypatch):
+    import l10n
+
+    monkeypatch.delenv("PORA_LANG", raising=False)
+    l10n.set_language(None)
+    monkeypatch.setattr(step_away, "open_camera", lambda index: FakeCap({"frame": face}))
+    lines = []
+    code = sr.doctor(sr.parse_args([]), step_away, out=lines.append, sleep=lambda s: None)
+    text = "\n".join(lines)
+    assert code == 0
+    assert text.startswith("Diagnostics")
+    assert re.search(r"Face\s+: found, takes \d+% of the frame width, about \d+ cm from the camera", text)
+    assert "Everything needed works." in text
+    assert not re.search(r"[А-Яа-яІіЇїЄєҐґ]", text.replace("Час пройтись", ""))
