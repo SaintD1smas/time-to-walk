@@ -50,6 +50,9 @@ private struct HourlyBars: View {
     let hours: [(hour: Int, counts: [Int])]
     private let colors: [Color] = [Palette.blue, Palette.green, Palette.violet, Palette.grey, Palette.orange]
     private let order = [0, 4, 1, 2, 3]  // снизу вверх: сидите, понад ліміт, не за столом, дзвінок, пауза
+    private let names = [tr("Сиділи"), tr("Не за столом"), tr("Дзвінок"), tr("Пауза"), tr("Понад ліміт")]
+    @State private var hovered: Int?
+    @State private var hoverX: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -59,6 +62,10 @@ private struct HourlyBars: View {
                 let barWidth = min(26, slot * 0.62)
                 for (index, entry) in hours.enumerated() {
                     var top = size.height
+                    if hovered == index {
+                        let column = CGRect(x: slot * CGFloat(index) + 2, y: 0, width: slot - 4, height: size.height)
+                        context.fill(Path(roundedRect: column, cornerRadius: 6), with: .color(.primary.opacity(0.06)))
+                    }
                     for code in order where entry.counts[code] > 0 {
                         let count = entry.counts[code]
                         let height = size.height * CGFloat(count) / 60
@@ -69,6 +76,30 @@ private struct HourlyBars: View {
                 }
             }
             .frame(height: 96)
+            .overlay(
+                GeometryReader { geo in
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let point):
+                                let index = Int(point.x / (geo.size.width / CGFloat(max(1, hours.count))))
+                                hovered = hours.indices.contains(index) ? index : nil
+                                hoverX = point.x
+                            case .ended: hovered = nil
+                            }
+                        }
+                }
+            )
+            .overlay(alignment: .topLeading) {
+                if let index = hovered, hours.indices.contains(index) {
+                    TooltipLayer(x: hoverX, tip: ChartTooltip(
+                        title: String(format: "%02d:00 – %02d:00", hours[index].hour, hours[index].hour + 1),
+                        rows: order.filter { hours[index].counts[$0] > 0 }.map {
+                            .init(color: colors[$0], name: names[$0], value: minutesText(hours[index].counts[$0]))
+                        }))
+                }
+            }
             HStack(spacing: 0) {
                 ForEach(hours, id: \.hour) { entry in
                     Text(String(format: "%02d", entry.hour)).frame(maxWidth: .infinity)

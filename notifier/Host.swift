@@ -112,16 +112,14 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
     private func startEngine() {
         cameraItem.isHidden = true
-        guard let dir = Paths.projectDir else {
-            return fail(tr("Не знайдено папку проєкту. Запустіть ./notifier/build.sh --install із неї."))
-        }
+        let dir = Paths.projectDir
         do {
             try engine.start(arguments: settings.arguments(), projectDir: dir, appPath: Bundle.main.bundlePath)
             header.title = tr("Запускаю рушій…")
             model.problem = tr("Запускаю рушій…")
             model.problemIsCamera = false
         } catch EngineError.missing(let path) {
-            fail(tr("Немає рушія в \(path). Запустіть ./notifier/build.sh --install із папки проєкту."))
+            fail(tr("Немає рушія в \(path). Запустіть Install.command із завантаженого архіву або ./notifier/build.sh --install із папки проєкту."))
         } catch {
             fail(tr("Не вдалося запустити рушій: \(error.localizedDescription)"))
         }
@@ -165,6 +163,8 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
         if state.paused {
             header.title = tr("Пауза") + (state.pausedUntil.map { tr(" до ") + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? "")
+        } else if state.quiet && !state.inCall && state.callLeft != nil {
+            header.title = tr("Після дзвінка: тиша ще \(clock(Double(state.callLeft ?? 0)))")
         } else if state.quiet {
             header.title = tr("Дзвінок: мовчу")
         } else if state.standing {
@@ -342,6 +342,7 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         model.loginEnabled = SMAppService.mainApp.status == .enabled
         let actions = PopoverActions(
+            pause: { [weak self] minutes in self?.engine.send("pause \(minutes)") },
             resume: { [weak self] in self?.engine.send("resume") },
             walk: { [weak self] in self?.engine.send("walk") },
             settings: { [weak self] in self?.popover?.performClose(nil); self?.openSettings() },
@@ -460,6 +461,31 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 }
 
+/// The app has no Dock icon and no visible menu bar, so the standard shortcuts do not exist unless a main menu is
+/// installed: without it ⌘W does not close the settings window and ⌘C/⌘V do nothing in text fields.
+private func installMainMenu(_ app: NSApplication) {
+    let main = NSMenu()
+    func submenu(_ title: String, _ items: [NSMenuItem]) {
+        let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        items.forEach(menu.addItem)
+        holder.submenu = menu
+        main.addItem(holder)
+    }
+    submenu("", [NSMenuItem(title: tr("Вийти"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")])
+    submenu("Edit", [
+        NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
+        NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+        NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
+        NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+    ])
+    submenu("Window", [
+        NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
+        NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
+    ])
+    app.mainMenu = main
+}
+
 func runHost() -> Never {
     Paths.ensureFolders()
     lockDescriptor = open(Paths.lockFile.path, O_CREAT | O_RDWR, 0o644)
@@ -467,6 +493,7 @@ func runHost() -> Never {
 
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)  // без значка в Dock: только строка меню
+    installMainMenu(app)
     let host = Host()
     host.start()
     app.run()

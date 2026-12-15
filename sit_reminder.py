@@ -22,6 +22,7 @@ import json
 import math
 import os
 import queue
+import random
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,8 @@ def find_notifier_app(env=None, folders=None, fallback=None):
 
 
 LOCK_FILE = Path.home() / "Library" / "Application Support" / "Час пройтись" / "engine.lock"
+SESSION_FILE = LOCK_FILE.with_name("session.json")  # таймер сидения переживает перезапуск движка
+SESSION_SAVE_S = 10  # как часто сохранять: после аварийного завершения теряется не больше этого
 NOTIFIER_APP = find_notifier_app()  # ./notifier/build.sh собирает в проект, ./notifier/build.sh --install кладёт в /Applications
 
 DEFAULT_LIMIT_MIN = 45
@@ -72,13 +75,14 @@ RETRY_MAX_S = 60.0
 FACE_CM = 14.0          # ширина лица взрослого, примерно: по ней и углу обзора камеры оценивается расстояние
 CAMERA_FOV_DEG = 63.0   # горизонтальный угол обзора камеры MacBook, примерно
 DESK_CM = 130           # дальше этого расстояния до камеры считаем, что вы не за столом (в комнате, но не сидите)
-GROW_SCALES = (1.0, 1.2, 1.4)  # размер карточки по ступеням: чем дольше игнорируют, тем крупнее
-BREAK_IDEA_KEYS = ("idea.1", "idea.2", "idea.3", "idea.4")
+GROW_STEP = 0.1   # на сколько карточка крупнее с каждой ступенью (--grow-after минут игнорирования)
+GROW_MAX = 1.8    # выше не растёт
+IDEA_COUNT = 104  # идей в l10n.py: idea.1 … idea.104 (tests/test_app.py следит, чтобы число сходилось)
 
 
 def break_idea_text(index):
     """Идея для перерыва без приставки: что сделать."""
-    return t(BREAK_IDEA_KEYS[index % len(BREAK_IDEA_KEYS)])
+    return t(f"idea.{index % IDEA_COUNT + 1}")
 
 
 def break_idea(index):
@@ -137,6 +141,7 @@ def _silence_camera_open(module):
     module.open_camera = quiet_open_camera
 
 
+STAND_CY = 0.33  # центр лица выше этой доли высоты кадра: вы стоите (замер 9 окт: сидя 0,4–0,65, стоя у стола 0,1–0,27)
 FAST_CHECK_S = 0.4     # пока открыто окно «що бачить камера»: плавная картинка
 FAST_LOOP_S = 0.2
 
@@ -179,18 +184,33 @@ def _far_range_monitor(module):
             self.vote = _throttled_vote(module.PresenceVote, self._normal_interval)
             self.desk_share = desk_share
             self.face_share = 0.0  # доля ширины кадра у самого крупного лица на последней проверке; 0: лица нет
+            self.frame_shape = None
+            self.upright = False   # на последней проверке лицо есть, но высоко в кадре: вы стоите
             self.last_boxes = []  # рамки лиц на последней проверке, в пикселях кадра: (x, y, ширина, высота)
             self.checks = 0       # сколько проверок сделано (окно «что бачить камера» присылает кадр на каждую новую)
             self.seen_now = False  # на последней проверке за столом было лицо (без сглаживания, поэтому реагирует за ~3 с)
             self._detector = None
+
+        def _motion_score(self, frame):
+            """Исходный замер движения падает, если камера сменила разрешение или пропорции (iPhone вместо веб-камеры,
+            другое окно камеры): прошлый кадр другой высоты не вычесть. Тогда начинаем сравнение заново."""
+            try:
+                return super()._motion_score(frame)
+            except ValueError:
+                self._prev_motion_frame = None
+                return super()._motion_score(frame)
 
         def _detect_face(self, detector, frame):
             if self._detector is None:  # создаётся в потоке камеры: объекты MediaPipe нельзя делить между потоками
                 self._detector = module.mp.solutions.face_detection.FaceDetection(
                     model_selection=1, min_detection_confidence=module.MIN_DETECTION_CONFIDENCE)
             _, boxes = super()._detect_face(self._detector, frame)
+            self.frame_shape = frame.shape[:2]  # (высота, ширина) кадра: по нему рамки переводятся в доли кадра
             self.face_share = max((w for _, _, w, _ in boxes), default=0) / frame.shape[1]
-            self.seen_now = bool(boxes) and self.face_share >= self.desk_share
+            big = max(boxes, key=lambda b: b[2], default=None)
+            # Стоите у стола: лицо в кадре и не мелкое, но поднялось. За столом это не считается; клавиатура и мышь по-прежнему считаются.
+            self.upright = big is not None and (big[1] + big[3] / 2) / frame.shape[0] < STAND_CY
+            self.seen_now = bool(boxes) and self.face_share >= self.desk_share and not self.upright
             self.last_boxes = list(boxes)
             self.checks += 1
             return self.seen_now, boxes
@@ -266,6 +286,35 @@ class SitTracker:
         self.paused_s = 0.0
         self.recent = []  # закрытые отлучки (start, end), которые идут в зачёт перерыва
         self.last_reminder = None
+
+    def snapshot(self):
+        """Состояние сессии для файла: после перезапуска движка таймер продолжается, а не начинается с нуля."""
+        return {"session_start": self.session_start, "absent_since": self.absent_since, "paused_s": self.paused_s,
+                "recent": [list(pair) for pair in self.recent], "last_reminder": self.last_reminder,
+                "last_update": self.last_update}
+
+    def restore(self, data, now, credit_after_s=UNOBSERVED_CREDIT_S):
+        """Продолжить сохранённую сессию. Время, пока движок не работал, не сидение: до credit_after_s оно просто
+        вычитается (ни сидения, ни отдыха), дольше (сон, выключенный Mac, закрытое приложение) идёт как отлучка.
+        Если вас не было и в момент сохранения, отлучка продолжается."""
+        try:
+            start = data["session_start"]
+            last = float(data["last_update"])
+            if start is None or not 0 <= now - last <= 7 * 86400 or start > last:
+                return False
+            absent = data["absent_since"]
+            recent = [(float(a), float(b)) for a, b in data["recent"]]
+            paused = float(data["paused_s"])
+            reminder = data["last_reminder"]
+            start = float(start)
+            absent = None if absent is None else float(absent)
+            reminder = None if reminder is None else float(reminder)
+        except (KeyError, TypeError, ValueError):
+            return False
+        self.session_start, self.absent_since, self.paused_s = start, absent, paused
+        self.recent, self.last_reminder = recent, reminder
+        self.unobserved(last, now, credit=absent is not None or now - last >= credit_after_s)
+        return True
 
     def sitting_for(self, now):
         """Секунды сидения в текущей сессии или None, если сессии нет."""
@@ -608,7 +657,7 @@ def _read_uint32(lib, obj, selector):
     return value.value if status == 0 else None
 
 
-MIC_IGNORED_APPS = ("Handy",)  # диктовка: микрофон занят, но это не звонок (добавлять: --ignore-mic-app)
+MIC_IGNORED_APPS = ("Handy",)  # диктовка: микрофон занят постоянно, но это не звонок (добавлять: --ignore-mic-app или "ignoreMicApps" в settings.json)
 
 
 def _device_in_use():
@@ -654,7 +703,9 @@ def input_processes():
 
 
 def _is_ignored(path, ignored):
-    return any(f"/{name}.app/".lower() in path.lower() for name in ignored)
+    """Приложение из списка по имени пакета (/Имя.app/) или просто бинарь с таким именем (/путь/Имя)."""
+    lowered = path.lower()
+    return any(f"/{name}.app/".lower() in lowered or lowered.rsplit("/", 1)[-1] == name.lower() for name in ignored)
 
 
 def _screen_locked(cg):
@@ -717,6 +768,12 @@ class CallGuard:
         self.enabled = enabled
         self.in_call = False
         self.ended_at = None
+
+    def left(self, now):
+        """Сколько секунд ещё молчать после закончившегося звонка (None: идёт звонок или тишины нет)."""
+        if not self.enabled or self.in_call or self.ended_at is None or now - self.ended_at >= self.after_s:
+            return None
+        return self.after_s - (now - self.ended_at)
 
     def update(self, now, in_call):
         if not self.enabled:
@@ -829,6 +886,7 @@ class Env:
     screen_off: Optional[Callable] = None  # погашен или заблокирован ли экран (тогда камера закрыта)
     encode: Optional[Callable] = None    # кадр -> (jpeg, ширина, высота) для окна «что бачить камера»
     near: Optional[object] = None        # отдельная маленькая карточка «вы близко к экрану»
+    session_file: Optional[Path] = None  # где хранить сидение между запусками; None: не хранить (тесты)
     commands: Optional[Callable] = None  # откуда брать команды хозяина; по умолчанию stdin при --control-stdin
     lock: Optional[Callable] = None      # как занять блокировку «движок уже работает»; None из lock() значит занято
 
@@ -856,6 +914,9 @@ class Reminder:
         self.grace = step_away.INPUT_ACTIVITY_GRACE_SECONDS
         self.tracker = SitTracker(args.limit * 60, args.break_min * 60, args.remind_every * 60,
                                   window_s=args.break_window * 60)
+        self._mic_apps = (lambda: input_processes()) if env.mic is None else (lambda: None)
+        self.session_file = env.session_file
+        self._session_saved = 0.0
         self.calls = CallGuard(args.after_call * 60, enabled=not args.no_call_detect)
         self.monitor = None
         self.next_start = 0.0
@@ -870,6 +931,8 @@ class Reminder:
         self.overdue = False  # напоминание уже было, а перерыва ещё нет: карточка должна висеть
         self.overdue_since = None
         self.reminders = 0
+        self._idea_deck = []    # колода тасуется: идеи не повторяются, пока не показаны все
+        self._idea_key = self._idea_text = None
         self._typing = False    # последняя проверка ввода: вы что-то нажимали или двигали мышью
         self._seen_now = False  # последняя проверка камеры: за столом было лицо
         self._walking = False   # карточка была зелёной: вы были в отлучке
@@ -883,6 +946,7 @@ class Reminder:
         self.encode_fn = env.encode or (lambda frame: jpeg_encoder(step_away.cv2)(frame))  # cv2 берём, когда кадр понадобится
         self._preview_until = 0.0  # до какого момента висит пробная карточка из окна настроек
         self._short_until = 0.0  # до какого момента объяснять, что короткая отлучка не засчитана
+        self._restore_session()  # последним: перекрывает начальные значения (сидение, карточка) сохранёнными
 
     def _make_card(self):
         return self._card_source or (CardWindow(screen=self.args.screen) if CardWindow.available() else None)
@@ -986,10 +1050,12 @@ class Reminder:
             "seen": self._seen_now,
             "typing": self._typing,
             "quiet": self.quiet and not paused,
+            "in_call": self._in_call,  # микрофон занят прямо сейчас; иначе quiet значит «после звонка», тишина ещё идёт
+            "call_left_s": None if (left := self.calls.left(now)) is None else round(left),
             "paused": paused,
             "walking": self.walk_until > now,
-            "idea": break_idea(self.reminders - 1) if self.overdue and self.reminders else None,
-            "idea_text": break_idea_text(self.reminders - 1) if self.overdue and self.reminders else None,
+            "idea": self._idea() if self.overdue and self.reminders else None,
+            "idea_text": self._idea_body() if self.overdue and self.reminders else None,
             "paused_until": self.paused_until if paused else None,
             "distance_cm": round(distance_cm(face_share)) if face_share > 0 else None,
             "breaks": tracker.breaks,
@@ -1001,6 +1067,7 @@ class Reminder:
         for line in self.commands_fn():
             if line:
                 self.handle_command(line, now)
+        self._save_session(now)
         if self.walk_until and now >= self.walk_until:  # прогулка закончилась: снова обычный минимум отлучки
             self.tracker.min_away_s = min(MIN_AWAY_S, self.tracker.break_s)
             self.walk_until = 0.0
@@ -1055,6 +1122,7 @@ class Reminder:
     def _announce_call(self, in_call, quiet):
         if in_call and not self._in_call:
             self.console.event(t("event.call_started"))
+            print(t("event.call_mic", apps=self._mic_apps()), file=sys.stderr, flush=True)  # в engine.log: кто держит микрофон
         elif self._in_call and not in_call:
             after = self.args.after_call
             self.console.event(t("event.call_ended_quiet", minutes=f"{after:g}") if after > 0 else t("event.call_ended"))
@@ -1137,7 +1205,7 @@ class Reminder:
             self._walking = True
         else:
             mode, title = "alert", t("card.alert.title")
-            idea = break_idea(self.reminders - 1)
+            idea = self._idea()
             if self._walking:  # только что вернулись
                 self._walking = False
                 if gained == 0:  # отлучка оказалась короче минимума и не засчитана: говорим об этом, а не молчим
@@ -1158,16 +1226,33 @@ class Reminder:
             return t("seen.no_camera")
         if self._seen_now:
             return t("seen.seen")
+        if getattr(self.monitor, "upright", False) and not self._typing:
+            return t("seen.standing")
         if self._typing:
             return t("seen.typing")
         return t("seen.not_seen")
 
+    def _idea(self):
+        """Идея для текущего напоминания с приставкой «Idea: …»."""
+        return t("idea.prefix") + self._idea_body()
+
+    def _idea_body(self):
+        """Идея для текущего напоминания: каждое напоминание новая, подряд не повторяются; в пределах одного напоминания не меняется."""
+        key = (self.overdue_since, self.reminders)
+        if key != self._idea_key:
+            if not self._idea_deck:
+                self._idea_deck = random.sample(range(IDEA_COUNT), IDEA_COUNT)
+                if self._idea_deck[-1] == self._idea_text:  # не начинать новую колоду с только что показанной
+                    self._idea_deck.reverse()
+            self._idea_key, self._idea_text = key, self._idea_deck.pop()
+        return break_idea_text(self._idea_text)
+
     def _card_scale(self, now):
-        """Чем дольше карточку игнорируют, тем она крупнее: через каждые --grow-after минут на ступень."""
+        """Чем дольше карточку игнорируют, тем она крупнее: через каждые --grow-after минут чуть больше (на GROW_STEP), до GROW_MAX."""
         grow_s = self.args.grow_after * 60
         if grow_s <= 0 or self.overdue_since is None:
-            return GROW_SCALES[0]
-        return GROW_SCALES[min(int((now - self.overdue_since) // grow_s), len(GROW_SCALES) - 1)]
+            return 1.0
+        return round(min(GROW_MAX, 1.0 + GROW_STEP * int((now - self.overdue_since) // grow_s)), 2)
 
     def loop_seconds(self):
         """Пауза между шагами: пока смотрят живой кадр, шаги чаще."""
@@ -1290,7 +1375,38 @@ class Reminder:
         self.overdue, self.overdue_since = False, None
         self._walking = False
 
+    def _restore_session(self):
+        if self.session_file is None:
+            return
+        try:
+            data = json.loads(Path(self.session_file).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and self.tracker.restore(data, self.clock()):
+            try:  # карточка «пора пройтись» продолжается с того же места: не с размера ×1 и первого повтора
+                if data.get("overdue"):
+                    self.overdue, self.overdue_since = True, float(data["overdue_since"])
+                    self.reminders = max(1, int(data["reminders"]))
+            except (KeyError, TypeError, ValueError):
+                self.overdue, self.overdue_since, self.reminders = False, None, 0
+
+    def _save_session(self, now, force=False):
+        if self.session_file is None or (not force and now - self._session_saved < SESSION_SAVE_S):
+            return
+        self._session_saved = now
+        try:
+            path = Path(self.session_file)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_suffix(".tmp")
+            snapshot = {**self.tracker.snapshot(), "overdue": self.overdue, "overdue_since": self.overdue_since,
+                        "reminders": self.reminders}
+            temp.write_text(json.dumps(snapshot), encoding="utf-8")
+            os.replace(temp, path)
+        except OSError:
+            pass
+
     def close(self):
+        self._save_session(self.clock(), force=True)
         if self.card is not None:
             self.card.close()
         if self.near is not None:
@@ -1306,7 +1422,7 @@ class Reminder:
 
 
 def run(args, step_away, env=None):
-    env = env or Env()
+    env = env or Env(session_file=SESSION_FILE)
     instance_lock = (env.lock or acquire_instance_lock)()  # держим до конца работы
     if instance_lock is None:
         (env.console or (JsonConsole() if args.json else Console())).event(
@@ -1369,7 +1485,9 @@ def doctor(args, step_away, out=print, sleep=time.sleep):
             else:
                 cm = distance_cm(share)
                 seen = t("doctor.face.share", share=f"{share:.0%}", cm=f"{cm:.0f}")
-                if not found:
+                if not found and getattr(monitor, "upright", False):
+                    out(t("doctor.face.high", seen=seen))
+                elif not found:
                     out(t("doctor.face.far", seen=seen, desk=f"{args.desk_cm:g}"))
                 else:
                     reserve = args.desk_cm / cm

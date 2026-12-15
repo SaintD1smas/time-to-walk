@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/SaintD1smas/time-to-walk/actions/workflows/ci.yml/badge.svg)](https://github.com/SaintD1smas/time-to-walk/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Platform: macOS 12+](https://img.shields.io/badge/platform-macOS%2012%2B-lightgrey)
+![Platform: macOS 13+](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
 **English** · [Українська](README.uk.md)
@@ -15,9 +15,10 @@ puts an orange card in the corner of the screen: above your windows, impossible 
 program sees you at the desk, turns green the moment it decides you got up, grows a little if you ignore it and
 disappears by itself once the break is counted (a sound plays at every reminder). Stays silent during calls.
 
-**Language.** English by default; Ukrainian is built in. Switch it in *Settings → App → Language* (the app restarts to
-apply it), or run the engine with `--lang uk` / `PORA_LANG=uk`. The screenshots below show the Ukrainian interface
-for now; English ones are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+**Languages: English and Ukrainian.** English is the default; switch to Ukrainian (or back) in
+*Settings → App → Language / Мова* (the app restarts to apply it), or run the engine with `--lang uk` / `PORA_LANG=uk`.
+The screenshots below are in English; the same set in Ukrainian is in [README.uk.md](README.uk.md). More languages are
+welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 Author: [SaintD1smas](https://github.com/SaintD1smas). Licensed under the [MIT License](LICENSE).
 
@@ -32,27 +33,27 @@ only a gentle reminder.
 
 ## Screenshots
 
-Sample data, not a real day. The camera picture is a drawn placeholder: real frames are never saved.
+Sample data, not a real day (English interface). The camera picture is a drawn placeholder: real frames are never saved.
 
 | Menu bar popover | Time to walk | Break in progress |
 |---|---|---|
-| <img src="docs/screenshots/popover.png" width="260"> | <img src="docs/screenshots/popover-overdue.png" width="260"> | <img src="docs/screenshots/popover-break.png" width="260"> |
+| <img src="docs/screenshots/en/popover.png" width="260"> | <img src="docs/screenshots/en/popover-overdue.png" width="260"> | <img src="docs/screenshots/en/popover-break.png" width="260"> |
 
 The card in the screen corner: stand-up reminder, break in progress, too close to the screen.
 
-![Cards](docs/screenshots/cards.png)
+![Cards](docs/screenshots/en/cards.png)
 
 Menu bar icon states: sitting, almost at the limit, break, time to walk, call, pause, away, problem.
 
-![Menu bar icon](docs/screenshots/menubar-icon.png)
+![Menu bar icon](docs/screenshots/en/menubar-icon.png)
 
 | Statistics: day | Statistics: week |
 |---|---|
-| <img src="docs/screenshots/stats-day.png" width="400"> | <img src="docs/screenshots/stats-week.png" width="400"> |
+| <img src="docs/screenshots/en/stats-day.png" width="400"> | <img src="docs/screenshots/en/stats-week.png" width="400"> |
 
 | Settings | What the camera sees |
 |---|---|
-| <img src="docs/screenshots/settings.png" width="400"> | <img src="docs/screenshots/camera.png" width="400"> |
+| <img src="docs/screenshots/en/settings.png" width="400"> | <img src="docs/screenshots/en/camera.png" width="400"> |
 
 ## Status
 
@@ -69,7 +70,13 @@ Menu bar icon states: sitting, almost at the limit, break, time to walk, call, p
 
 ## Install
 
-You need **Python 3.10–3.12** (MediaPipe 0.10.21 does not install on 3.13) and a Mac (Apple Silicon or Intel, macOS 12+).
+**Easiest: download the release.** Get `TimeToWalk-<version>-macos.zip` from the
+[Releases page](https://github.com/SaintD1smas/time-to-walk/releases/latest), unzip it, right-click `Install.command`
+and choose *Open* (once: the app is not notarized by Apple, so macOS asks). It downloads Python and MediaPipe (about
+1 GB, once), copies the app to `/Applications` and starts it. macOS 13 or newer, Apple Silicon or Intel. Run it again
+to update; your settings and statistics stay.
+
+**Or build it from source.** You need **Python 3.10–3.12** (MediaPipe 0.10.21 does not install on 3.13) and a Mac (Apple Silicon or Intel, macOS 13+).
 
 ```bash
 python3.12 -m venv .venv          # no 3.12? brew install python@3.12
@@ -82,7 +89,7 @@ pip install -r requirements.txt   # about 0.9 GB: MediaPipe pulls in JAX
 **The app.** The app (`Час пройтись.app`, shown as "Time to Walk") lives in `/Applications` and in the menu bar (no Dock icon). The icon is a ring that fills
 as you sit, with the minutes next to it. A click opens the popover: the ring with the time, what the program sees
 ("I see you at the desk · 78 cm"), when it is time to walk an idea and the *I’m going for a walk* button (absences from 5 seconds
-count as rest while you walk), a chart of the day (there are deliberately no pause buttons: they were too tempting to press) and today's numbers
+count as rest while you walk), a chart of the day (a *Pause* tile: 5 / 15 / 30 min, 1 / 2 h, until the end of the day or a custom time) and today's numbers
 (breaks, sitting, longest session). The gear opens *Settings* directly (times, distance to the desk, the card, which screen it
 is shown on, language, launch at login, the log, quit); changes apply at once, without a restart, and the sitting timer keeps running. A right click on the icon shows a plain menu. A quiet *Details* link under the day chart (or *Daily stats…* in the menu) opens the statistics window: a day score based on research thresholds (a break about every 30 min, sitting stretches over 30 min, total sitting vs 6 h; the sources are listed in the window; guidance, not medical advice), tips for tomorrow, hourly bars, the score breakdown (tap the score), comparison with yesterday, tips with one-tap fixes (for example a shorter limit), a daily goal of breaks (shown in the popover too), and a week view built from `history.json` (30 days kept; only minute-level numbers, never frames). In the evening (18:00 by default, changeable in settings) a notification brings the day score and the main tip. On the first
 launch macOS asks for camera access for the app itself (not for Terminal) and for notifications. The engine (Python and
@@ -133,7 +140,7 @@ From the terminal the program runs while the window is open; the menu bar app ke
 | `--camera N` | 0 | camera index |
 | `--json`, `--control-stdin` | off | for the menu bar app: events and state as JSON lines, commands `pause [min]`, `resume`, `walk`, `set <key> <value>` (`limit`, `break_min`, `remind_every`, `after_call`, `desk_cm`, `grow_after`, `card`, `screen`, `detect_calls`, `close_cm`, `close_warn`), `calibrate` (measure the usual sitting distance for 10 s and set the close-warning threshold to 3/4 of it), `camview on|off` (stream live frames with face boxes to the *What the camera sees* window; the camera checks every 0.4 s while it is open, the presence verdict keeps its usual pace), `suspend` / `wake` (the host reports screen off, lock or sleep: the engine closes the camera so the indicator goes out; the unobserved time counts as a break unless the stand-up card was up, you were not seen leaving and it lasted under 30 min), `preview` (a sample card), `quit` on stdin |
 | `--desk-cm CM` | 130 | farther from the camera than this (estimated from the face size) you do not count as being at the desk |
-| `--grow-after MIN` | 10 | the card grows after this many minutes of being ignored, and once more after the same time; 0: never |
+| `--grow-after MIN` | 10 | the card grows a little (10 %) after this many minutes of being ignored, and again after each further such interval, up to 1.8×; 0: never |
 | `--no-card` | off | no card, only notifications |
 | `--close-cm`, `--no-close-warn` | 45 | warn with a small blue card when you stay closer than this to the camera (estimated from face size) for 10 s; at most once per 5 min; silent during the stand-up card and calls |
 | `--debug` | off | print every camera check; frames are saved to `.debug_frames/` |

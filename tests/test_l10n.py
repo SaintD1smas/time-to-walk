@@ -59,7 +59,7 @@ def _keys_used_in_code():
             name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
             if name in ("t", "plural"):
                 used.add(node.args[0].value)
-    used |= {f"delivery.{outcome}" for outcome in sr.DELIVERY_OUTCOMES} | set(sr.BREAK_IDEA_KEYS)
+    used |= {f"delivery.{outcome}" for outcome in sr.DELIVERY_OUTCOMES} | {f"idea.{i}" for i in range(1, sr.IDEA_COUNT + 1)}
     return used
 
 
@@ -215,16 +215,17 @@ def test_the_state_carries_the_idea_with_and_without_its_prefix(english):
     app, _, _ = make_app("--lang", "en", card=FakeCard())
     drive(app, 0, 80)
     state = app.state(80)
-    assert state["idea"] == "Idea: drink a glass of water."
-    assert state["idea_text"] == "drink a glass of water."
+    en_ideas = {l10n.t(f"idea.{i}") for i in range(1, sr.IDEA_COUNT + 1)}
+    assert state["idea_text"] in en_ideas and state["idea"] == "Idea: " + state["idea_text"]
     l10n.set_language("uk")
     state = app.state(80)
-    assert state["idea"] == "Ідея: випийте склянку води." and state["idea_text"] == "випийте склянку води."
+    uk_ideas = {l10n.t(f"idea.{i}") for i in range(1, sr.IDEA_COUNT + 1)}
+    assert state["idea_text"] in uk_ideas and state["idea"] == "Ідея: " + state["idea_text"]
 
 
-def test_ideas_rotate_through_the_four_tips(english):
-    seen = [sr.break_idea(i) for i in range(5)]
-    assert len(set(seen[:4])) == 4 and seen[4] == seen[0]
+def test_ideas_wrap_around_after_the_last_one(english):
+    seen = [sr.break_idea(i) for i in range(sr.IDEA_COUNT + 1)]
+    assert len(set(seen[:sr.IDEA_COUNT])) == sr.IDEA_COUNT and seen[sr.IDEA_COUNT] == seen[0]
 
 
 # --- хозяин узнаёт остановку не по тексту ----------------------------------------------------------------------------

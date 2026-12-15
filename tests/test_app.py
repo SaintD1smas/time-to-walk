@@ -84,7 +84,8 @@ class FakeCard:
         return [call["op"] for call in self.calls]
 
 
-def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None, near=None, screen_off=None):
+def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None, near=None, screen_off=None,
+             session_file=None, clock=None):
     """Приложение с подменёнными камерой, вводом, микрофоном, уведомлениями и карточкой."""
     args = sr.parse_args(["--limit", "1", "--break-min", "1", "--remind-every", "1", "--after-call", "0.5", *argv])
     monitors = list(monitors if monitors is not None else [FakeMonitor()])
@@ -106,6 +107,8 @@ def make_app(*argv, monitors=None, idle=None, mic=None, card=None, commands=None
         near=near if near is not None else FakeCard(),
         encode=lambda frame: (b"JPEGDATA", 640, 480),
         screen_off=screen_off or (lambda: False),
+        session_file=session_file,
+        **({"clock": clock} if clock else {}),
     )
     return Reminder(args, STEP_AWAY, env), made, shown
 
@@ -270,11 +273,11 @@ def test_card_grows_while_it_is_ignored():
     drive(app, 0, 100)
     assert {call["scale"] for call in card.shows()} == {1.0}
     drive(app, 100, 200)                                       # прошло больше 2 минут после первого напоминания
-    assert card.shows()[-1]["scale"] == 1.2
+    assert card.shows()[-1]["scale"] == 1.1
     drive(app, 200, 330)
-    assert card.shows()[-1]["scale"] == 1.4
-    drive(app, 330, 600)
-    assert card.shows()[-1]["scale"] == 1.4                    # дальше не растёт
+    assert card.shows()[-1]["scale"] == 1.2                    # каждая ступень чуть больше предыдущей
+    drive(app, 330, 3000)
+    assert card.shows()[-1]["scale"] == 1.8                    # дальше не растёт
 
 
 def test_card_does_not_grow_if_told_not_to():
@@ -714,8 +717,8 @@ def test_without_per_process_info_the_old_device_level_answer_is_used(monkeypatc
 
 def test_ignored_apps_can_be_extended_from_the_command_line():
     args = sr.parse_args(["--ignore-mic-app", "Wispr Flow", "--ignore-mic-app", "SuperWhisper"])
-    assert sr.ignored_mic_apps(args) == ("Handy", "Wispr Flow", "SuperWhisper")
-    assert sr.ignored_mic_apps(sr.parse_args([])) == ("Handy",)
+    assert sr.ignored_mic_apps(args) == (*sr.MIC_IGNORED_APPS, "Wispr Flow", "SuperWhisper")
+    assert sr.ignored_mic_apps(sr.parse_args([])) == sr.MIC_IGNORED_APPS
 
 
 def test_a_custom_ignored_app_is_matched_by_its_bundle_folder(monkeypatch):
@@ -1449,3 +1452,108 @@ def test_recreated_camera_goes_fast_again_while_the_camera_window_is_open(monkey
     state["off"] = False
     drive(app, 25, 30)
     assert len(made) == 2 and calls.count(True) == 2           # новый монитор тоже получил быстрый режим
+
+
+def test_ideas_do_not_repeat_until_the_whole_deck_is_used():
+    card = FakeCard()
+    app, _, _ = make_app("--remind-every", "0.1", card=card)
+    drive(app, 0, 1500)
+    ideas = []
+    for call in card.shows():
+        if not ideas or call["idea"] != ideas[-1]:
+            ideas.append(call["idea"])
+    assert len(ideas) > sr.IDEA_COUNT
+    assert len(set(ideas[:sr.IDEA_COUNT])) == sr.IDEA_COUNT  # пока колода не кончилась, повторов нет
+    assert all(a != b for a, b in zip(ideas, ideas[1:]))
+
+
+def test_sitting_survives_an_engine_restart(tmp_path):
+    # Перезапуск движка (обновление, сбой) не должен обнулять таймер сидения и открывать лазейку в напоминании.
+    path, now = tmp_path / "session.json", {"t": 0}
+    clock = lambda: now["t"]
+    first, _, _ = make_app("--limit", "10", session_file=path, clock=clock)
+    for t in range(0, 500):
+        now["t"] = t
+        first.step(t)
+    first.close()
+    now["t"] = 520                                             # движок был выключен 20 секунд
+    second, _, _ = make_app("--limit", "10", session_file=path, clock=clock)
+    assert 495 <= second.tracker.sitting_for(520) <= 502        # около 499 с, что было: простой не считается сидением
+    drive(second, 520, 640)
+    assert second.tracker.sitting_for(639) > 590                # продолжает, а не начинает с нуля
+
+
+def test_a_long_gap_between_runs_counts_as_a_break(tmp_path):
+    path, now = tmp_path / "session.json", {"t": 0}
+    clock = lambda: now["t"]
+    first, _, _ = make_app("--limit", "10", session_file=path, clock=clock)
+    for t in range(0, 300):
+        now["t"] = t
+        first.step(t)
+    first.close()
+    now["t"] = 300 + sr.UNOBSERVED_CREDIT_S + 10               # приложение не работало больше получаса
+    second, _, _ = make_app("--limit", "10", session_file=path, clock=clock)
+    second.step(now["t"])
+    assert second.tracker.sitting_for(now["t"]) in (None, 0.0) or second.tracker.sitting_for(now["t"]) < 5
+
+
+def test_a_broken_session_file_is_ignored(tmp_path):
+    path = tmp_path / "session.json"
+    path.write_text("{not json")
+    app, _, _ = make_app(session_file=path)
+    assert app.tracker.sitting_for(0) is None
+    path.write_text('{"session_start": 5, "last_update": "x"}')
+    app, _, _ = make_app(session_file=path)
+    assert app.tracker.sitting_for(0) is None
+
+
+def test_state_tells_a_live_call_from_the_silence_after_it():
+    in_call = {"on": True}
+    app, _, _ = make_app("--after-call", "1", mic=lambda: in_call["on"])
+    drive(app, 0, 30)
+    state = app.state(29)
+    assert state["quiet"] and state["in_call"] and state["call_left_s"] is None
+    in_call["on"] = False
+    drive(app, 30, 50)
+    state = app.state(49)
+    assert state["quiet"] and not state["in_call"] and 35 <= state["call_left_s"] <= 45   # звонок закончился, тишина ещё идёт
+    drive(app, 50, 100)
+    assert not app.state(99)["quiet"] and app.state(99)["call_left_s"] is None
+
+
+def test_the_card_and_its_growth_survive_an_engine_restart(tmp_path):
+    path, now = tmp_path / "session.json", {"t": 0}
+    clock = lambda: now["t"]
+    card = FakeCard()
+    first, _, _ = make_app("--grow-after", "2", session_file=path, clock=clock, card=card)
+    for t in range(0, 330):
+        now["t"] = t
+        first.step(t)
+    assert card.shows()[-1]["scale"] == 1.2                    # карточку уже игнорируют больше четырёх минут
+    first.close()
+    now["t"] = 335
+    card2 = FakeCard()
+    second, _, _ = make_app("--grow-after", "2", session_file=path, clock=clock, card=card2)
+    drive(second, 335, 350)
+    assert card2.is_open and card2.shows()[-1]["scale"] == 1.2  # продолжила с того же размера, а не с ×1
+    assert second.reminders >= 3
+
+
+@pytest.mark.parametrize("lang", ["uk", "en"])
+def test_break_ideas_are_unique_short_and_in_the_same_format(lang):
+    import l10n
+
+    l10n.set_language(lang)
+    ideas = [sr.break_idea(i) for i in range(sr.IDEA_COUNT)]
+    prefix = "Ідея: " if lang == "uk" else "Idea: "
+    assert len(ideas) >= 100 and len(set(ideas)) == len(ideas)
+    assert all(i.startswith(prefix) and i.endswith(".") and len(i) <= 80 for i in ideas), \
+        [i for i in ideas if len(i) > 80 or not i.startswith(prefix)]
+
+
+def test_ignored_mic_apps_match_bundles_and_plain_binaries():
+    ignored = sr.MIC_IGNORED_APPS
+    assert sr._is_ignored("/Applications/Handy.app/Contents/MacOS/handy", ignored)
+    assert sr._is_ignored("/opt/tools/SomeSender", ("SomeSender",))                    # голый бинарь без .app
+    assert not sr._is_ignored("/Applications/Telegram.app/Contents/MacOS/Telegram", ignored)
+    assert not sr._is_ignored("/Applications/Google Chrome.app/Contents/Frameworks/Helper", ignored)

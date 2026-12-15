@@ -39,6 +39,8 @@ struct EngineState {
     var seen = false
     var typing = false
     var quiet = false
+    var inCall = false          // микрофон занят сейчас; если quiet и не inCall, идёт тишина после звонка
+    var callLeft: Int?          // сколько секунд тишины после звонка осталось
     var paused = false
     var walking = false
     var idea: String?
@@ -72,6 +74,8 @@ struct EngineState {
         seen = (s["seen"] as? Bool) ?? false
         typing = (s["typing"] as? Bool) ?? false
         quiet = (s["quiet"] as? Bool) ?? false
+        inCall = (s["in_call"] as? Bool) ?? false
+        callLeft = (s["call_left_s"] as? Double).map { Int($0) }
         paused = (s["paused"] as? Bool) ?? false
         walking = (s["walking"] as? Bool) ?? false
         idea = s["idea"] as? String
@@ -211,6 +215,7 @@ final class HostModel: ObservableObject {
 }
 
 struct PopoverActions {
+    var pause: (Int) -> Void = { _ in }  // минуты
     var resume: () -> Void
     var walk: () -> Void
     var settings: () -> Void
@@ -230,6 +235,55 @@ struct Tile<Content: View>: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.05)))
+    }
+}
+
+/// Карточка-подсказка к графикам: заголовок (когда), строки «цвет · что · сколько». Сама позиционируется над точкой наведения
+/// и не вылезает за края графика.
+struct ChartTooltip: View {
+    struct Row: Identifiable { let id = UUID(); let color: Color; let name: String; let value: String }
+    let title: String
+    let rows: [Row]
+    static let width: CGFloat = 176
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).monospacedDigit()
+            ForEach(rows) { row in
+                HStack(spacing: 7) {
+                    Circle().fill(row.color).frame(width: 8, height: 8)
+                    Text(row.name).font(.system(size: 12, weight: .medium))
+                    Spacer(minLength: 14)
+                    Text(row.value).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                }
+            }
+        }
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .frame(width: ChartTooltip.width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.22), radius: 9, y: 3)
+        )
+    }
+}
+
+/// Слой подсказки над графиком: низ карточки на 8 pt выше верхнего края графика, по горизонтали за курсором, но в пределах графика.
+/// Отдельный слой (не внутри зоны наведения), чтобы карточка не двигала и не перекрывала то, на что наведён курсор.
+struct TooltipLayer<Tip: View>: View {
+    let x: CGFloat
+    let tip: Tip
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomLeading) {
+                tip.offset(x: min(max(x - ChartTooltip.width / 2, 0), max(0, geo.size.width - ChartTooltip.width)), y: -8)
+            }
+            .frame(width: geo.size.width, height: 0, alignment: .bottomLeading)
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -270,6 +324,12 @@ struct RingDisplay {
             big = tr("Пауза")
             caption = s.pausedUntil.map { tr("до ") + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? ""
             fraction = ratio
+        } else if s.quiet && !s.inCall && s.callLeft != nil {
+            symbol = "bell.slash.fill"
+            big = tr("Після дзвінка")
+            caption = tr("ще \(clockText(Double(s.callLeft ?? 0))) тиші, потім нагадаю")
+            fraction = ratio
+            color = Palette.violet
         } else if s.quiet {
             symbol = "phone.fill"
             big = tr("Дзвінок")
@@ -361,7 +421,7 @@ struct StatusPill: View {
     }
 }
 
-/// Когда пора пройтись: идея и кнопка «Іду гуляти».
+/// Когда пора пройтись: идея, что сделать.
 struct NowTile: View {
     let state: EngineState
     let walk: () -> Void
@@ -393,13 +453,107 @@ extension String {
 }
 
 /// Паузы из интерфейса убраны (чтобы не было соблазна). Плитка нужна лишь затем, чтобы снять уже идущую паузу.
+/// Чип быстрого выбора: мягкая плитка, при наведении подсвечивается синим.
+struct ChipStyle: ButtonStyle {
+    var tint = Palette.blue
+    @State private var hover = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .foregroundStyle(hover ? tint : Color.primary)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(hover ? tint.opacity(0.14) : Color.primary.opacity(configuration.isPressed ? 0.14 : 0.07)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(hover ? tint.opacity(0.45) : .clear, lineWidth: 1))
+            .onHover { hover = $0 }
+    }
+}
+
 struct PauseTile: View {
+    enum Mode { case closed, options, custom }
     let actions: PopoverActions
+    var paused = true
+    static var previewMode: Mode?  // только для снимков вёрстки
+    @State private var mode = PauseTile.previewMode ?? Mode.closed
+    @State private var minutes = 20
+
+    /// Минут до конца суток: «до кінця дня».
+    private var minutesToMidnight: Int {
+        let now = Date()
+        return max(1, Int((Calendar.current.startOfDay(for: now).addingTimeInterval(86400).timeIntervalSince(now) / 60).rounded(.up)))
+    }
+
+    private func start(_ minutes: Int) {
+        mode = .closed
+        actions.pause(minutes)
+    }
+
+    private var customText: String { minutes >= 60 ? tr("\(minutes / 60) год \(minutes % 60) хв") : tr("\(minutes) хв") }
+
+    /// Заголовок раскрытой плитки: вся строка кнопка, нажатие сворачивает (как «Пауза» в свёрнутом виде), попадать в крестик не нужно.
+    private func header(_ title: String) -> some View {
+        Button { mode = .closed } label: {
+            HStack {
+                Label(title, systemImage: "pause.fill").font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     var body: some View {
         Tile {
-            Button { actions.resume() } label: { Label(tr("Продовжити"), systemImage: "play.fill") }
-                .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+            if paused {
+                Button { actions.resume() } label: { Label(tr("Продовжити"), systemImage: "play.fill") }
+                    .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+            } else {
+                switch mode {
+                case .closed:
+                    Button { mode = .options } label: {
+                        HStack {
+                            Label(tr("Пауза"), systemImage: "pause.fill").font(.callout.weight(.medium))
+                            Spacer()
+                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                case .options:
+                    VStack(spacing: 10) {
+                        header(tr("Поставити на паузу на…"))
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                            Button(tr("5 хв")) { start(5) }
+                            Button(tr("15 хв")) { start(15) }
+                            Button(tr("30 хв")) { start(30) }
+                            Button(tr("1 год")) { start(60) }
+                            Button(tr("2 год")) { start(120) }
+                            Button(tr("Свій час")) { mode = .custom }
+                        }
+                        .buttonStyle(ChipStyle())
+                        Button { start(minutesToMidnight) } label: { Label(tr("До кінця дня"), systemImage: "moon.stars") }
+                            .buttonStyle(ChipStyle(tint: Palette.violet))
+                    }
+                case .custom:
+                    VStack(spacing: 12) {
+                        header(tr("Своя пауза"))
+                        HStack(spacing: 12) {
+                            Button { minutes = max(1, minutes - (minutes > 60 ? 15 : 5)) } label: { Image(systemName: "minus") }
+                                .buttonStyle(ChipStyle()).frame(width: 44)
+                            Text(customText)
+                                .font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
+                                .frame(maxWidth: .infinity)
+                            Button { minutes = min(720, minutes + (minutes >= 60 ? 15 : 5)) } label: { Image(systemName: "plus") }
+                                .buttonStyle(ChipStyle()).frame(width: 44)
+                        }
+                        Button(tr("Почати паузу")) { start(minutes) }
+                            .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
+                    }
+                }
+            }
         }
     }
 }
@@ -409,6 +563,7 @@ struct DayChart: View {
     static var nowOverride: Int?  // для снимков: «сейчас» в минутах суток, чтобы образец дня выглядел одинаково в любое время
     let timeline: [UInt8]
     var onDetails: (() -> Void)?  // тихая ссылка «Докладніше» к подробной статистике
+    @State private var hover: (x: CGFloat, code: UInt8, from: Int, to: Int)?
 
     private static func color(_ code: UInt8) -> Color {
         switch code {
@@ -431,6 +586,28 @@ struct DayChart: View {
     }
 
     private func label(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60 % 24, minute % 60) }
+
+    private static func name(_ code: UInt8) -> String {
+        switch code {
+        case 1: return tr("Сиділи")
+        case 2: return tr("Перерва, не за столом")
+        case 3: return tr("Дзвінок")
+        case 5: return tr("Сиділи понад ліміт")
+        default: return tr("Пауза")
+        }
+    }
+
+    /// Отрезок одного состояния, на который указывает курсор: границы в минутах суток.
+    private func segment(at x: CGFloat, width: CGFloat, range: (lo: Int, hi: Int)) -> (code: UInt8, from: Int, to: Int)? {
+        guard timeline.count == 1440, width > 0 else { return nil }
+        let minute = range.lo + Int(x / width * CGFloat(range.hi - range.lo))
+        guard minute >= range.lo, minute < range.hi, timeline[minute] != 0 else { return nil }
+        let code = timeline[minute]
+        var from = minute, to = minute + 1
+        while from > 0 && timeline[from - 1] == code { from -= 1 }
+        while to < 1440 && timeline[to] == code { to += 1 }
+        return (code, from, to)
+    }
 
     private func legend(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 4) {
@@ -468,13 +645,37 @@ struct DayChart: View {
                         var j = i
                         while j < range.hi && timeline[j] == code { j += 1 }
                         if code != 0 {
+                            let dimmed = hover.map { !($0.from <= i && j <= $0.to) } ?? false
                             clipped.fill(Path(CGRect(x: CGFloat(i - range.lo) * step, y: 0, width: CGFloat(j - i) * step + 0.5, height: size.height)),
-                                         with: .color(DayChart.color(code)))
+                                         with: .color(DayChart.color(code).opacity(dimmed ? 0.35 : 1)))
                         }
                         i = j
                     }
                 }
                 .frame(height: 16)
+                .overlay(
+                    GeometryReader { geo in
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onContinuousHover { phase in
+                                switch phase {
+                                case .active(let point):
+                                    if let seg = segment(at: point.x, width: geo.size.width, range: range) {
+                                        hover = (point.x, seg.code, seg.from, seg.to)
+                                    } else { hover = nil }
+                                case .ended: hover = nil
+                                }
+                            }
+                    }
+                )
+                .overlay(alignment: .topLeading) {
+                    if let hover = hover {
+                        TooltipLayer(x: hover.x, tip: ChartTooltip(
+                            title: "\(label(hover.from)) – \(label(hover.to))",
+                            rows: [.init(color: DayChart.color(hover.code), name: DayChart.name(hover.code),
+                                         value: spanText(Double((hover.to - hover.from) * 60)))]))
+                    }
+                }
                 HStack {
                     Text(label(range.lo))
                     Spacer()
@@ -573,7 +774,7 @@ struct PopoverView: View {
                 RingView(display: RingDisplay(model.state))
                 StatusPill(state: model.state)
                 if model.state.overdue && model.state.away == nil { NowTile(state: model.state, walk: actions.walk) }
-                if model.state.paused { PauseTile(actions: actions) }
+                PauseTile(actions: actions, paused: model.state.paused)
             }
             DayChart(timeline: model.stats.timeline, onDetails: actions.stats)
             StatsTiles(stats: model.stats, goal: model.goal)
@@ -613,6 +814,8 @@ func snapshotPopover(to base: String) -> Never {
         ("credit", state { $0.sitting = 1500; $0.progress = 190; $0.seen = true; $0.distance = 80 }, nil),
         ("glance", state { $0.sitting = 1500; $0.away = 12; $0.progress = 12 }, nil),
         ("shortday", state { $0.sitting = 1200; $0.seen = true; $0.distance = 80 }, nil),
+        ("pause_options", state { $0.sitting = 1932; $0.seen = true; $0.distance = 78 }, nil),
+        ("pause_custom", state { $0.sitting = 1932; $0.seen = true; $0.distance = 78 }, nil),
         ("paused", state { $0.sitting = 600; $0.paused = true; $0.pausedUntil = Date().addingTimeInterval(3000); $0.typing = true }, nil),
         ("problem", EngineState(), tr("Камеру не дозволено. Без неї програма не бачить, чи ви за столом.")),
     ]
@@ -629,6 +832,7 @@ func snapshotPopover(to base: String) -> Never {
         model.stats = DayStats(day: DayStats.today(), breaks: 3, sitting: 15000, longest: 3120, timeline: shown)
         model.problem = problem
         model.problemIsCamera = problem != nil
+        PauseTile.previewMode = name == "pause_options" ? .options : name == "pause_custom" ? .custom : nil
         let hosting = NSHostingView(rootView: PopoverView(model: model, actions: actions))
         hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
