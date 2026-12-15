@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/SaintD1smas/time-to-walk/actions/workflows/ci.yml/badge.svg)](https://github.com/SaintD1smas/time-to-walk/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Platform: macOS 12+](https://img.shields.io/badge/platform-macOS%2012%2B-lightgrey)
+![Platform: macOS 13+](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
 **English** · [Українська](README.uk.md)
@@ -70,7 +70,13 @@ Menu bar icon states: sitting, almost at the limit, break, time to walk, call, p
 
 ## Install
 
-You need **Python 3.10–3.12** (MediaPipe 0.10.21 does not install on 3.13) and a Mac (Apple Silicon or Intel, macOS 12+).
+**Easiest: download the release.** Get `TimeToWalk-<version>-macos.zip` from the
+[Releases page](https://github.com/SaintD1smas/time-to-walk/releases/latest), unzip it, right-click `Install.command`
+and choose *Open* (once: the app is not notarized by Apple, so macOS asks). It downloads Python and MediaPipe (about
+1 GB, once), copies the app to `/Applications` and starts it. macOS 13 or newer, Apple Silicon or Intel. Run it again
+to update; your settings and statistics stay.
+
+**Or build it from source.** You need **Python 3.10–3.12** (MediaPipe 0.10.21 does not install on 3.13) and a Mac (Apple Silicon or Intel, macOS 13+).
 
 ```bash
 python3.12 -m venv .venv          # no 3.12? brew install python@3.12

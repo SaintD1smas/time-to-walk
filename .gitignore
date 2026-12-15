@@ -5,3 +5,4 @@ __pycache__/
 .debug_frames/
 # ./notifier/build.sh собирает сюда приложение-уведомитель
 notifier/.build/
+dist/
