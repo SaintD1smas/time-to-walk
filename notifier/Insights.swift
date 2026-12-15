@@ -257,7 +257,9 @@ enum Insights {
         }
         let half = rated.count / 2
         let early = rated.prefix(half).map(\.score), late = rated.suffix(half).map(\.score)
-        let delta = Int((Double(late.reduce(0, +)) / Double(late.count) - Double(early.reduce(0, +)) / Double(early.count)).rounded())
+        let lateAverage = Double(late.reduce(0, +)) / Double(late.count)
+        let earlyAverage = Double(early.reduce(0, +)) / Double(early.count)
+        let delta = Int((lateAverage - earlyAverage).rounded())
         if delta >= 8 {
             tips.append(Tip(kind: .good, text: tr("Тиждень іде вгору: кінець на \(delta) \(pointsWord(delta)) кращий за початок.")))
         } else if delta <= -8 {
