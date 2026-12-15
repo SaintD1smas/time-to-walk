@@ -39,7 +39,7 @@ private let delegate = Delegate()
 
 func runNotify() -> Never {
     resultPath = argument("--result")
-    let title = argument("--title") ?? "Час пройтись"
+    let title = argument("--title") ?? tr("Час пройтись")
     let body = argument("--body") ?? ""
     let subtitle = argument("--subtitle") ?? ""
     let mayPrompt = has("--prompt")
@@ -89,7 +89,7 @@ func runNotify() -> Never {
                 }
             }
         @unknown default:
-            finish("error: неизвестный статус разрешения")
+            finish("error: unknown authorization status")
         }
     }
 

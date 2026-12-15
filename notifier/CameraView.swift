@@ -51,9 +51,9 @@ struct CameraView: View {
     }
 
     private var statusText: (String, Color) {
-        if model.boxes.isEmpty { return ("Не бачу обличчя", Palette.orange) }
-        if !model.seen { return ("Обличчя є, але далі межі столу: це не «за столом»", Palette.grey) }
-        return ("Бачу вас за столом", Palette.green)
+        if model.boxes.isEmpty { return (tr("Не бачу обличчя"), Palette.orange) }
+        if !model.seen { return (tr("Обличчя є, але далі межі столу: це не «за столом»"), Palette.grey) }
+        return (tr("Бачу вас за столом"), Palette.green)
     }
 
     var body: some View {
@@ -69,8 +69,8 @@ struct CameraView: View {
                             // Рамки рисуем в тех же зеркальных координатах, что и картинка.
                             let face = model.boxes.max(by: { $0.width < $1.width })
                             let center = CGPoint(x: size.width * (face.map { 1 - ($0.midX) } ?? 0.5), y: size.height * (face?.midY ?? 0.5))
-                            dashedBox(width: faceShare(atCm: model.deskCm), size: size, center: center, color: .white.opacity(0.85), label: "межа столу \(Int(model.deskCm)) см", below: true)
-                            dashedBox(width: faceShare(atCm: model.closeCm), size: size, center: center, color: Color(red: 0.55, green: 0.75, blue: 1), label: "близько \(Int(model.closeCm)) см")
+                            dashedBox(width: faceShare(atCm: model.deskCm), size: size, center: center, color: .white.opacity(0.85), label: tr("межа столу \(Int(model.deskCm)) см"), below: true)
+                            dashedBox(width: faceShare(atCm: model.closeCm), size: size, center: center, color: Color(red: 0.55, green: 0.75, blue: 1), label: tr("близько \(Int(model.closeCm)) см"))
                             ForEach(Array(model.boxes.enumerated()), id: \.offset) { _, box in
                                 RoundedRectangle(cornerRadius: 8)
                                     .stroke(model.seen ? Palette.green : Palette.orange, lineWidth: 3)
@@ -82,7 +82,7 @@ struct CameraView: View {
                 } else {
                     VStack(spacing: 8) {
                         ProgressView()
-                        Text("Чекаю на перший кадр: камера перевіряє раз на 3 секунди").font(.callout).foregroundStyle(.white.opacity(0.8))
+                        Text(tr("Чекаю на перший кадр: камера перевіряє раз на 3 секунди")).font(.callout).foregroundStyle(.white.opacity(0.8))
                     }
                 }
             }
@@ -97,15 +97,15 @@ struct CameraView: View {
                         Spacer()
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             let age = Int(context.date.timeIntervalSince(model.updated))
-                            Text(model.image == nil ? "" : "кадр \(max(0, age)) с тому").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                            Text(model.image == nil ? "" : tr("кадр \(max(0, age)) с тому")).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
                     HStack(spacing: 18) {
-                        metric("Відстань", model.distance.map { "~\($0) см" } ?? "–")
-                        metric("Обличчя в кадрі", model.share > 0 ? "\(Int((model.share * 100).rounded()))% ширини" : "–")
-                        metric("Лиць", "\(model.boxes.count)")
+                        metric(tr("Відстань"), model.distance.map { tr("~\($0) см") } ?? "–")
+                        metric(tr("Обличчя в кадрі"), model.share > 0 ? tr("\(Int((model.share * 100).rounded()))% ширини") : "–")
+                        metric(tr("Лиць"), "\(model.boxes.count)")
                     }
-                    Text("Зелена рамка: що знайшла програма. Біла пунктирна: яким було б обличчя на межі «за столом». Синя: на порозі «близько». Якщо ваша рамка більша за синю, ви надто близько; менша за білу: ви не за столом. Зображення дзеркальне, кадри нікуди не зберігаються.")
+                    Text(tr("Зелена рамка: що знайшла програма. Біла пунктирна: яким було б обличчя на межі «за столом». Синя: на порозі «близько». Якщо ваша рамка більша за синю, ви надто близько; менша за білу: ви не за столом. Зображення дзеркальне, кадри нікуди не зберігаються."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -129,7 +129,7 @@ final class CameraWindow: NSObject, NSWindowDelegate {
     func show(model: CameraModel) {
         window?.close()
         let window = NSWindow(contentViewController: NSHostingController(rootView: CameraView(model: model)))
-        window.title = "Що бачить камера"
+        window.title = tr("Що бачить камера")
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         window.delegate = self
