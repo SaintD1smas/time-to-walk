@@ -112,16 +112,14 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
     private func startEngine() {
         cameraItem.isHidden = true
-        guard let dir = Paths.projectDir else {
-            return fail(tr("Не знайдено папку проєкту. Запустіть ./notifier/build.sh --install із неї."))
-        }
+        let dir = Paths.projectDir
         do {
             try engine.start(arguments: settings.arguments(), projectDir: dir, appPath: Bundle.main.bundlePath)
             header.title = tr("Запускаю рушій…")
             model.problem = tr("Запускаю рушій…")
             model.problemIsCamera = false
         } catch EngineError.missing(let path) {
-            fail(tr("Немає рушія в \(path). Запустіть ./notifier/build.sh --install із папки проєкту."))
+            fail(tr("Немає рушія в \(path). Запустіть Install.command із завантаженого архіву або ./notifier/build.sh --install із папки проєкту."))
         } catch {
             fail(tr("Не вдалося запустити рушій: \(error.localizedDescription)"))
         }

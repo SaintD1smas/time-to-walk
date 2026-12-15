@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/SaintD1smas/time-to-walk/actions/workflows/ci.yml/badge.svg)](https://github.com/SaintD1smas/time-to-walk/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Platform: macOS 12+](https://img.shields.io/badge/platform-macOS%2012%2B-lightgrey)
+![Platform: macOS 13+](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
 [English](README.md) · **Українська**
@@ -67,7 +67,13 @@
 
 ## Встановлення
 
-Потрібен **Python 3.10–3.12** (MediaPipe 0.10.21 не встановлюється на 3.13) і Mac (Apple Silicon або Intel, macOS 12+).
+**Найпростіше: завантажте реліз.** Візьміть `TimeToWalk-<версія>-macos.zip` зі
+[сторінки Releases](https://github.com/SaintD1smas/time-to-walk/releases/latest), розпакуйте, клацніть правою кнопкою
+на `Install.command` і виберіть *Відкрити* (один раз: застосунок не нотаризований Apple, тому macOS питає). Він
+завантажить Python і MediaPipe (близько 1 ГБ, один раз), скопіює застосунок у `/Applications` і запустить його.
+macOS 13 або новіша, Apple Silicon чи Intel. Запустіть знову, щоб оновити; налаштування й статистика збережуться.
+
+**Або зберіть із вихідного коду.** Потрібен **Python 3.10–3.12** (MediaPipe 0.10.21 не встановлюється на 3.13) і Mac (Apple Silicon або Intel, macOS 13+).
 
 ```bash
 python3.12 -m venv .venv          # немає 3.12? brew install python@3.12

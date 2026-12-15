@@ -15,9 +15,13 @@ enum Paths {
     static var lockFile: URL { supportDir.appendingPathComponent("host.lock") }
     static var engineLog: URL { logDir.appendingPathComponent("engine.log") }
 
-    /// Папка проекта с движком (sit_reminder.py и .venv). ./notifier/build.sh --install записывает её в Info.plist.
-    static var projectDir: URL? {
-        (Bundle.main.object(forInfoDictionaryKey: "PoraProjectDir") as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    /// The engine folder (sit_reminder.py and .venv). ./notifier/build.sh --install writes the project folder into Info.plist;
+    /// a downloaded release has no such key and uses ~/Library/Application Support/Час пройтись/engine, which Install.command fills.
+    static var projectDir: URL {
+        if let path = Bundle.main.object(forInfoDictionaryKey: "PoraProjectDir") as? String {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return supportDir.appendingPathComponent("engine", isDirectory: true)
     }
 
     static func ensureFolders() {
