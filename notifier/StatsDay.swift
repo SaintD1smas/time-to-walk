@@ -81,7 +81,7 @@ private struct HourlyBars: View {
 
 /// 1 день, 2 дні, 5 днів.
 private func daysWord(_ n: Int) -> String {
-    n % 10 == 1 && n % 100 != 11 ? "день" : (2...4).contains(n % 10) && !(12...14).contains(n % 100) ? "дні" : "днів"
+    L10n.plural(n, "день", "дні", "днів")
 }
 
 private func scoreColor(_ score: Int?) -> Color {
@@ -130,7 +130,7 @@ private struct ScoreTile: View {
                                 HStack {
                                     Text(part.title).font(.callout)
                                     Spacer()
-                                    Text("\(part.got) з \(part.max)").font(.callout.weight(.semibold)).monospacedDigit()
+                                    Text(tr("\(part.got) з \(part.max)")).font(.callout.weight(.semibold)).monospacedDigit()
                                 }
                                 GeometryReader { geo in
                                     ZStack(alignment: .leading) {
@@ -146,7 +146,7 @@ private struct ScoreTile: View {
                     }
                     Button { withAnimation(.easeInOut(duration: 0.2)) { showSources.toggle() } } label: {
                         HStack(spacing: 4) {
-                            Text("На чому це засновано").font(.caption.weight(.semibold))
+                            Text(tr("На чому це засновано")).font(.caption.weight(.semibold))
                             Image(systemName: showSources ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold))
                             Spacer()
                         }
@@ -159,7 +159,7 @@ private struct ScoreTile: View {
                                 (Text(source.title + ": ").font(.caption2.weight(.semibold)) + Text(source.note).font(.caption2))
                                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
-                            Text("Орієнтири з досліджень, а не медична порада.").font(.caption2).foregroundStyle(.tertiary)
+                            Text(tr("Орієнтири з досліджень, а не медична порада.")).font(.caption2).foregroundStyle(.tertiary)
                         }
                     }
                 }
@@ -167,7 +167,7 @@ private struct ScoreTile: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { if !parts.isEmpty { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } }
-        .help(parts.isEmpty ? "" : "Показати, з чого складається оцінка")
+        .help(parts.isEmpty ? "" : tr("Показати, з чого складається оцінка"))
     }
 }
 
@@ -279,7 +279,7 @@ struct StatsDayView: View {
 
     private var dateText: String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "uk_UA")
+        formatter.locale = L10n.locale
         formatter.dateFormat = "d MMMM"
         return formatter.string(from: Date())
     }
@@ -290,7 +290,7 @@ struct StatsDayView: View {
         let keyFormatter = DateFormatter()
         keyFormatter.dateFormat = "yyyy-MM-dd"
         let labelFormatter = DateFormatter()
-        labelFormatter.locale = Locale(identifier: "uk_UA")
+        labelFormatter.locale = L10n.locale
         labelFormatter.dateFormat = "EE"
         let known = Dictionary(uniqueKeysWithValues: (pastDays ?? history).map { ($0.day, $0) })
         return (0..<7).reversed().map { back in
@@ -307,20 +307,20 @@ struct StatsDayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(mode == 0 ? "Сьогодні, \(dateText)" : "Тиждень").font(.system(.title3, design: .rounded).weight(.semibold))
+                    Text(mode == 0 ? tr("Сьогодні, \(dateText)") : tr("Тиждень")).font(.system(.title3, design: .rounded).weight(.semibold))
                     Spacer()
                     if mode == 0, let first = stats.firstMinute, let last = stats.lastMinute {
                         Text("\(clockOfDay(first)) – \(clockOfDay(last))").font(.callout).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
                 Picker("", selection: $mode) {
-                    Text("День").tag(0)
-                    Text("Тиждень").tag(1)
+                    Text(tr("День")).tag(0)
+                    Text(tr("Тиждень")).tag(1)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 if mode == 0 { dayView(stats) } else { weekView() }
-                Text("Зберігаються лише ці числа. Кадри з камери й вміст екрана не записуються.")
+                Text(tr("Зберігаються лише ці числа. Кадри з камери й вміст екрана не записуються."))
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
             }
             .padding(16)
@@ -333,10 +333,10 @@ struct StatsDayView: View {
         let summary = DaySummary(stats)
         let score = Insights.score(summary)
         ScoreTile(title: Insights.verdict(score).title, score: score,
-                  note: score == nil ? "Оцінка з’явиться, коли набереться пів години за столом." : "Торкніться, щоб побачити, з чого вона складається.",
+                  note: score == nil ? tr("Оцінка з’явиться, коли набереться пів години за столом.") : tr("Торкніться, щоб побачити, з чого вона складається."),
                   comparison: score.flatMap { Insights.comparison(score: $0, past: pastScores(), yesterday: dayKey(back: 1)) },
                   parts: Insights.parts(summary) ?? [])
-        TipsTile(title: "Що покращити завтра", tips: Insights.dayTips(stats, settings: settings), apply: apply == nil ? nil : { action in
+        TipsTile(title: tr("Що покращити завтра"), tips: Insights.dayTips(stats, settings: settings), apply: apply == nil ? nil : { action in
             var updated = settings
             action.apply(to: &updated)
             settings = updated
@@ -344,27 +344,27 @@ struct StatsDayView: View {
         })
         goalTile(stats)
         HStack(spacing: 8) {
-            StatTile(icon: "clock", title: "Сидіння", value: spanText(stats.sitting), caption: "за столом")
-            StatTile(icon: "figure.walk", title: "Не за столом", value: minutesText(stats.minutes(2)), caption: "перерви й відсутність")
-            StatTile(icon: "phone", title: "Дзвінки", value: minutesText(stats.minutes(3)), caption: "нагадування мовчали")
+            StatTile(icon: "clock", title: tr("Сидіння"), value: spanText(stats.sitting), caption: tr("за столом"))
+            StatTile(icon: "figure.walk", title: tr("Не за столом"), value: minutesText(stats.minutes(2)), caption: tr("перерви й відсутність"))
+            StatTile(icon: "phone", title: tr("Дзвінки"), value: minutesText(stats.minutes(3)), caption: tr("нагадування мовчали"))
         }
         .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 8) {
-            StatTile(icon: "checkmark.circle", title: "Перерви", value: "\(stats.breaks)", caption: "зараховано")
-            StatTile(icon: "timer", title: "Рекорд", value: minutesText(DaySummary(stats).longestMin), caption: "без перерви")
-            if stats.minutes(4) > 0 { StatTile(icon: "pause.circle", title: "Пауза", value: minutesText(stats.minutes(4)), caption: "була ввімкнена") }
+            StatTile(icon: "checkmark.circle", title: tr("Перерви"), value: "\(stats.breaks)", caption: tr("зараховано"))
+            StatTile(icon: "timer", title: tr("Рекорд"), value: minutesText(DaySummary(stats).longestMin), caption: tr("без перерви"))
+            if stats.minutes(4) > 0 { StatTile(icon: "pause.circle", title: tr("Пауза"), value: minutesText(stats.minutes(4)), caption: tr("була ввімкнена")) }
         }
         .fixedSize(horizontal: false, vertical: true)
         Tile {
             VStack(alignment: .leading, spacing: 8) {
-                Label("За годинами", systemImage: "chart.bar").font(.footnote).foregroundStyle(.secondary)
+                Label(tr("За годинами"), systemImage: "chart.bar").font(.footnote).foregroundStyle(.secondary)
                 if stats.hourly().isEmpty {
-                    Text("Поки що немає даних").font(.callout).foregroundStyle(.secondary)
+                    Text(tr("Поки що немає даних")).font(.callout).foregroundStyle(.secondary)
                 } else {
                     HourlyBars(hours: stats.hourly())
                     HStack(spacing: 10) {
-                        legend(Palette.blue, "сидіння"); legend(Palette.orange, "понад ліміт"); legend(Palette.green, "не за столом")
-                        legend(Palette.violet, "дзвінок"); legend(Palette.grey, "пауза")
+                        legend(Palette.blue, tr("сидіння")); legend(Palette.orange, tr("понад ліміт")); legend(Palette.green, tr("не за столом"))
+                        legend(Palette.violet, tr("дзвінок")); legend(Palette.grey, tr("пауза"))
                     }
                 }
             }
@@ -393,9 +393,9 @@ struct StatsDayView: View {
         Tile {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("Мета на день", systemImage: "flag.checkered").font(.footnote).foregroundStyle(.secondary)
+                    Label(tr("Мета на день"), systemImage: "flag.checkered").font(.footnote).foregroundStyle(.secondary)
                     Spacer()
-                    Text(stats.breaks >= goal ? "виконано" : "ще \(goal - stats.breaks)").font(.caption.weight(.semibold))
+                    Text(stats.breaks >= goal ? tr("виконано") : tr("ще \(goal - stats.breaks)")).font(.caption.weight(.semibold))
                         .foregroundStyle(stats.breaks >= goal ? Palette.green : Color.secondary)
                 }
                 HStack(spacing: 5) {
@@ -403,7 +403,7 @@ struct StatsDayView: View {
                         Capsule().fill(index < done ? Palette.green : Color.primary.opacity(0.1)).frame(height: 8)
                     }
                 }
-                Text("Перерв зараховано: \(stats.breaks) із \(goal). Змінити мету можна в налаштуваннях.").font(.caption).foregroundStyle(.secondary)
+                Text(tr("Перерв зараховано: \(stats.breaks) із \(goal). Змінити мету можна в налаштуваннях.")).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -414,25 +414,25 @@ struct StatsDayView: View {
         let withData = days.compactMap { $0.stats }.map(DaySummary.init)
         let average = rated.isEmpty ? nil : Int((Double(rated.reduce(0, +)) / Double(rated.count)).rounded())
         ScoreTile(title: Insights.verdict(average).title, score: average,
-                  note: rated.isEmpty ? "Тижневу оцінку видно, щойно набереться хоч один повний день."
-                                      : "Середня оцінка за \(rated.count) \(daysWord(rated.count)) із даними.")
-        TipsTile(title: "Що покращити на тижні",
+                  note: rated.isEmpty ? tr("Тижневу оцінку видно, щойно набереться хоч один повний день.")
+                                      : tr("Середня оцінка за \(rated.count) \(daysWord(rated.count)) із даними."))
+        TipsTile(title: tr("Що покращити на тижні"),
                  tips: Insights.weekTips(days.map { ($0.label, $0.stats) }))
         HStack(spacing: 8) {
-            StatTile(icon: "clock", title: "Сидіння", value: minutesText(withData.isEmpty ? 0 : withData.map(\.sittingMin).reduce(0, +) / withData.count),
-                     caption: "у середньому на день")
-            StatTile(icon: "checkmark.circle", title: "Перерви", value: "\(withData.map(\.breaks).reduce(0, +))", caption: "за тиждень")
-            StatTile(icon: "timer", title: "Рекорд", value: minutesText(withData.map(\.longestMin).max() ?? 0), caption: "без перерви")
+            StatTile(icon: "clock", title: tr("Сидіння"), value: minutesText(withData.isEmpty ? 0 : withData.map(\.sittingMin).reduce(0, +) / withData.count),
+                     caption: tr("у середньому на день"))
+            StatTile(icon: "checkmark.circle", title: tr("Перерви"), value: "\(withData.map(\.breaks).reduce(0, +))", caption: tr("за тиждень"))
+            StatTile(icon: "timer", title: tr("Рекорд"), value: minutesText(withData.map(\.longestMin).max() ?? 0), caption: tr("без перерви"))
         }
         .fixedSize(horizontal: false, vertical: true)
         Tile {
             VStack(alignment: .leading, spacing: 8) {
-                Label("Сидіння за днями", systemImage: "chart.bar").font(.footnote).foregroundStyle(.secondary)
+                Label(tr("Сидіння за днями"), systemImage: "chart.bar").font(.footnote).foregroundStyle(.secondary)
                 WeekBars(days: days)
                 HStack(spacing: 10) {
-                    legend(Palette.blue, "за столом"); legend(Palette.orange, "понад ліміт")
+                    legend(Palette.blue, tr("за столом")); legend(Palette.orange, tr("понад ліміт"))
                     Spacer()
-                    Text("точка: оцінка дня").font(.caption2).foregroundStyle(.secondary)
+                    Text(tr("точка: оцінка дня")).font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }
@@ -454,7 +454,7 @@ final class StatsWindow {
         window?.close()
         let controller = NSHostingController(rootView: StatsDayView(host: host, pastDays: pastDays, mode: mode, settings: settings, apply: apply))
         let window = NSWindow(contentViewController: controller)
-        window.title = "Статистика за день"
+        window.title = tr("Статистика за день")
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         let available = (NSScreen.main?.visibleFrame.height ?? 800) - 70
