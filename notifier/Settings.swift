@@ -19,6 +19,7 @@ struct Settings: Codable, Equatable {
     var goalBreaks = 6.0    // цель на день: сколько перерв зачесть (только для приложения, движку не нужна)
     var summaryOn = true    // вечером прислать итог дня уведомлением
     var summaryHour = 18.0  // во сколько
+    var ignoreMicApps: [String] = []  // programs whose microphone use is not a call (no UI; edit settings.json by hand)
     var language = "en"     // interface language: en or uk (applies after the app restarts)
 
     init() {}
@@ -42,6 +43,7 @@ struct Settings: Codable, Equatable {
         normalCm = try c.decodeIfPresent(Double.self, forKey: .normalCm) ?? d.normalCm
         summaryOn = try c.decodeIfPresent(Bool.self, forKey: .summaryOn) ?? d.summaryOn
         summaryHour = try c.decodeIfPresent(Double.self, forKey: .summaryHour) ?? d.summaryHour
+        ignoreMicApps = try c.decodeIfPresent([String].self, forKey: .ignoreMicApps) ?? d.ignoreMicApps
         language = L10n.normalize(try c.decodeIfPresent(String.self, forKey: .language) ?? "") ?? d.language
     }
 
@@ -76,6 +78,7 @@ struct Settings: Codable, Equatable {
         if !showCard { args.append("--no-card") }
         if !detectCalls { args.append("--no-call-detect") }
         if !closeWarn { args.append("--no-close-warn") }
+        for app in ignoreMicApps { args += ["--ignore-mic-app", app] }
         return args
     }
 }
@@ -356,7 +359,9 @@ struct SettingsView: View {
                         Picker("", selection: $model.settings.language) {
                             ForEach(L10n.supported, id: \.code) { Text($0.name).tag($0.code) }
                         }
-                        .labelsHidden().pickerStyle(.menu).fixedSize()
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 190)
                     }
                     if model.settings.language != L10n.language {
                         SettingRow(tr("Потрібен перезапуск"), tr("Щоб змінити мову, застосунок перезапуститься")) {

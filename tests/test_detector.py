@@ -91,6 +91,16 @@ def run_monitor(step_away, monkeypatch, frame, desk_share):
     return monitor
 
 
+def test_motion_score_survives_a_camera_that_changes_its_frame_size(step_away):
+    # Было: ValueError (120,160) vs (90,160) в engine.log, когда камера перешла с 4:3 на 16:9.
+    import numpy as np
+
+    monitor = step_away.PresenceMonitor()
+    assert monitor._motion_score(np.zeros((480, 640, 3), dtype="uint8")) == 0.0
+    assert monitor._motion_score(np.zeros((360, 640, 3), dtype="uint8")) == 0.0
+    assert monitor._motion_score(np.full((360, 640, 3), 10, dtype="uint8")) > 0
+
+
 def test_far_range_monitor_sees_a_face_the_short_range_model_misses(step_away, face, monkeypatch):
     # Лицо на 10% ширины кадра: короткая модель из исходного Step-Away его уже не видит, дальняя видит.
     monitor = run_monitor(step_away, monkeypatch, small_face_frame(face, 0.10), desk_share=0.08)

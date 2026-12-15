@@ -463,6 +463,31 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 }
 
+/// The app has no Dock icon and no visible menu bar, so the standard shortcuts do not exist unless a main menu is
+/// installed: without it ⌘W does not close the settings window and ⌘C/⌘V do nothing in text fields.
+private func installMainMenu(_ app: NSApplication) {
+    let main = NSMenu()
+    func submenu(_ title: String, _ items: [NSMenuItem]) {
+        let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        items.forEach(menu.addItem)
+        holder.submenu = menu
+        main.addItem(holder)
+    }
+    submenu("", [NSMenuItem(title: tr("Вийти"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")])
+    submenu("Edit", [
+        NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
+        NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+        NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
+        NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+    ])
+    submenu("Window", [
+        NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
+        NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
+    ])
+    app.mainMenu = main
+}
+
 func runHost() -> Never {
     Paths.ensureFolders()
     lockDescriptor = open(Paths.lockFile.path, O_CREAT | O_RDWR, 0o644)
@@ -470,6 +495,7 @@ func runHost() -> Never {
 
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)  // без значка в Dock: только строка меню
+    installMainMenu(app)
     let host = Host()
     host.start()
     app.run()

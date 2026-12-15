@@ -15,9 +15,9 @@
 зеленою, щойно програма вирішила, що ви встали, трохи росте, якщо її ігнорувати, і зникає сама, коли перерву зараховано
 (на кожне нагадування грає звук). Під час дзвінків мовчить.
 
-**Мова.** За замовчуванням англійська, українська вбудована. Перемикається в *Налаштування → Програма → Language / Мова*
-(застосунок перезапуститься), або запустіть рушій з `--lang uk` / `PORA_LANG=uk`. Знімки екрана нижче показують
-український інтерфейс.
+**Мови: англійська й українська.** За замовчуванням англійська; на українську (і назад) перемикається в
+*Налаштування → Програма → Language / Мова* (застосунок перезапуститься), або запустіть рушій з `--lang uk` / `PORA_LANG=uk`.
+Знімки екрана нижче українською; такий самий набір англійською є в [README.md](README.md).
 
 Автор: [SaintD1smas](https://github.com/SaintD1smas). Ліцензія: [MIT](LICENSE).
 
@@ -35,23 +35,23 @@
 
 | Поповер у рядку меню | Час пройтись | Перерва йде |
 |---|---|---|
-| <img src="docs/screenshots/popover.png" width="260"> | <img src="docs/screenshots/popover-overdue.png" width="260"> | <img src="docs/screenshots/popover-break.png" width="260"> |
+| <img src="docs/screenshots/uk/popover.png" width="260"> | <img src="docs/screenshots/uk/popover-overdue.png" width="260"> | <img src="docs/screenshots/uk/popover-break.png" width="260"> |
 
 Картка в куті екрана: нагадування встати, перерва йде, надто близько до екрана.
 
-![Картки](docs/screenshots/cards.png)
+![Картки](docs/screenshots/uk/cards.png)
 
 Значок у рядку меню: сидите, майже ліміт, перерва, час пройтись, дзвінок, пауза, вас немає, проблема.
 
-![Значок](docs/screenshots/menubar-icon.png)
+![Значок](docs/screenshots/uk/menubar-icon.png)
 
 | Статистика: день | Статистика: тиждень |
 |---|---|
-| <img src="docs/screenshots/stats-day.png" width="400"> | <img src="docs/screenshots/stats-week.png" width="400"> |
+| <img src="docs/screenshots/uk/stats-day.png" width="400"> | <img src="docs/screenshots/uk/stats-week.png" width="400"> |
 
 | Налаштування | Що бачить камера |
 |---|---|
-| <img src="docs/screenshots/settings.png" width="400"> | <img src="docs/screenshots/camera.png" width="400"> |
+| <img src="docs/screenshots/uk/settings.png" width="400"> | <img src="docs/screenshots/uk/camera.png" width="400"> |
 
 ## Стан
 

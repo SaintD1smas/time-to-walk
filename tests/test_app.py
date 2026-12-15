@@ -1554,6 +1554,6 @@ def test_break_ideas_are_unique_short_and_in_the_same_format(lang):
 def test_ignored_mic_apps_match_bundles_and_plain_binaries():
     ignored = sr.MIC_IGNORED_APPS
     assert sr._is_ignored("/Applications/Handy.app/Contents/MacOS/handy", ignored)
-    assert sr._is_ignored("/Users/x/Claudecode/dualaudio/DualAudioSender", ignored)       # голый бинарь без .app
+    assert sr._is_ignored("/opt/tools/SomeSender", ("SomeSender",))                    # голый бинарь без .app
     assert not sr._is_ignored("/Applications/Telegram.app/Contents/MacOS/Telegram", ignored)
     assert not sr._is_ignored("/Applications/Google Chrome.app/Contents/Frameworks/Helper", ignored)
