@@ -32,6 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+import l10n
+from l10n import t
+
 AUTHOR = "SaintD1smas"
 AUTHOR_URL = "https://github.com/SaintD1smas"
 VERSION = "0.2"
@@ -70,15 +73,21 @@ FACE_CM = 14.0          # ширина лица взрослого, пример
 CAMERA_FOV_DEG = 63.0   # горизонтальный угол обзора камеры MacBook, примерно
 DESK_CM = 130           # дальше этого расстояния до камеры считаем, что вы не за столом (в комнате, но не сидите)
 GROW_SCALES = (1.0, 1.2, 1.4)  # размер карточки по ступеням: чем дольше игнорируют, тем крупнее
-BREAK_IDEAS = (
-    "Ідея: випийте склянку води.",
-    "Ідея: потягніться, руки вгору, плечі назад.",
-    "Ідея: підійдіть до вікна й подивіться вдалину.",
-    "Ідея: пройдіться до кухні й назад.",
-)
-CAMERA_HINT = ("Дозвольте доступ до камери вашому терміналу: Системні налаштування → Конфіденційність і безпека → Камера "
-               "(якщо macOS щойно запитала, натисніть «Дозволити» й запустіть знову). "
-               "Якщо камер кілька (iPhone, зовнішня), спробуйте --camera 1.")
+BREAK_IDEA_KEYS = ("idea.1", "idea.2", "idea.3", "idea.4")
+
+
+def break_idea_text(index):
+    """Идея для перерыва без приставки: что сделать."""
+    return t(BREAK_IDEA_KEYS[index % len(BREAK_IDEA_KEYS)])
+
+
+def break_idea(index):
+    """Идея для перерыва так, как её показывает карточка: «Idea: drink a glass of water.»"""
+    return t("idea.prefix") + break_idea_text(index)
+
+
+def camera_hint():
+    return t("camera.hint")
 
 
 def acquire_instance_lock(path=None):
@@ -369,79 +378,59 @@ def timer_text(seconds):
     return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
 
 
-def plural(n, one, few, many):
-    """Форма слова для числа: 1 хвилину, 2 хвилини, 5 хвилин, 11 хвилин, 21 хвилину."""
-    n = abs(int(n))
-    if n % 10 == 1 and n % 100 != 11:
-        return one
-    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
-        return few
-    return many
-
-
 def human_duration(seconds):
-    """Час словами для картки: «18 секунд», «5 хвилин», «1 годину 5 хвилин».
+    """Время словами для карточки: «18 seconds», «5 minutes», «1 hour 5 minutes» (по-украински «18 секунд», «5 хвилин»).
     Короткие промежутки с секундами, длинные округляются вниз до минуты."""
     seconds = max(0, int(seconds))
     minutes, secs = divmod(seconds, 60)
     hours, minutes = divmod(minutes, 60)
     parts = []
     if hours:
-        parts.append(f"{hours} {plural(hours, 'годину', 'години', 'годин')}")
+        parts.append(f"{hours} {l10n.plural('unit.hour', hours)}")
     if minutes:
-        parts.append(f"{minutes} {plural(minutes, 'хвилину', 'хвилини', 'хвилин')}")
+        parts.append(f"{minutes} {l10n.plural('unit.minute', minutes)}")
     if secs and (seconds < 600 or not parts):
-        parts.append(f"{secs} {plural(secs, 'секунду', 'секунди', 'секунд')}")
-    return " ".join(parts) if parts else "0 секунд"
+        parts.append(f"{secs} {l10n.plural('unit.second', secs)}")
+    return " ".join(parts) if parts else t("duration.zero")
 
 
 def reminder_text(sitting_s, break_min):
-    return f"Ви сидите вже {human_duration(sitting_s)}. Встаньте й пройдіться {human_duration(break_min * 60)}."
+    return t("reminder.text", sitting=human_duration(sitting_s), walk=human_duration(break_min * 60))
 
 
 def status_line(tracker, now, quiet=False, camera_ok=True, distance_cm=None, paused=False):
     sitting = tracker.sitting_for(now)
     if sitting is None:
-        line = "Вас немає за столом. Таймер сидіння не йде."
+        line = t("status.away")
     else:
         left = tracker.limit_s - sitting
-        line = f"Сидите: {format_duration(sitting)}"
-        line += f" | до нагадування: {format_duration(left)}" if left > 0 else " | час пройтися!"
+        line = t("status.sitting", time=format_duration(sitting))
+        line += t("status.until_reminder", time=format_duration(left)) if left > 0 else t("status.time_to_walk")
         credit = tracker.rest_credit(now)
         away = tracker.away_for(now)
         if credit > 0:
-            line += f" | перерва: {format_duration(credit)} із {format_duration(tracker.break_s)}"
+            line += t("status.break", have=format_duration(credit), need=format_duration(tracker.break_s))
         elif away is not None and away >= 10:
-            line += f" | вас немає {format_duration(away)}"
+            line += t("status.away_for", time=format_duration(away))
     if distance_cm:
-        line += f" | до камери ~{distance_cm:.0f} см"
+        line += t("status.distance", cm=f"{distance_cm:.0f}")
     if paused:
-        line += " | пауза"
+        line += t("status.paused")
     elif quiet:
-        line += " | дзвінок: мовчу"
+        line += t("status.call")
     if not camera_ok:
-        line += " | камера: пауза"
+        line += t("status.camera_paused")
     return line
 
 
 OK_OUTCOMES = ("delivered", "osascript-ok")
-DELIVERY_TEXT = {
-    "delivered": "надіслано від імені «Час пройтись». Банера немає? Перевірте режим «Фокус» і стиль у Системних налаштуваннях → "
-                 "Сповіщення → Час пройтись",
-    "not-determined": "дозвіл ще не видано, показано вікно. Запустіть --test-notify і натисніть «Дозволити»",
-    "denied": "заборонено, показано вікно. Системні налаштування → Сповіщення → Час пройтись → Дозволити сповіщення",
-    "no-banner": "дозволені, але стиль «Немає», показано вікно. Системні налаштування → Сповіщення → Час пройтись → «Банери»",
-    "timeout": "не дочекалися відповіді на запит дозволу, показано вікно. Запустіть --doctor знову й натисніть «Дозволити»",
-    "osascript-ok": "надіслано через osascript від імені Script Editor. На macOS 15 такі сповіщення мовчки не показуються: "
-                    "зберіть застосунок-сповіщувач командою ./notifier/build.sh",
-    "osascript-failed": "система не прийняла, показано вікно. Зберіть застосунок-сповіщувач: ./notifier/build.sh",
-}
+DELIVERY_OUTCOMES = ("delivered", "not-determined", "denied", "no-banner", "timeout", "osascript-ok", "osascript-failed")
 
 
 def describe_delivery(outcome):
-    if outcome in DELIVERY_TEXT:
-        return DELIVERY_TEXT[outcome]
-    return f"ПОМИЛКА застосунку-сповіщувача ({outcome}), показано вікно. Перезберіть його: ./notifier/build.sh"
+    if outcome in DELIVERY_OUTCOMES:
+        return t("delivery." + outcome)
+    return t("delivery.error", outcome=outcome)
 
 
 def run_notifier(*args, timeout):
@@ -454,7 +443,7 @@ def run_notifier(*args, timeout):
             subprocess.run(command, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             return "timeout"
-        return result.read_text(encoding="utf-8").strip() if result.exists() else "error: застосунок не відповів"
+        return result.read_text(encoding="utf-8").strip() if result.exists() else t("notifier.no_answer")
 
 
 def deliver(title, message, prompt=False):
@@ -769,6 +758,10 @@ class Console:
         """В терминале кадры не нужны: их показывает окно приложения в строке меню."""
 
 
+class StoppedText(str):
+    """Текст события «движок остановился». Хозяин узнаёт его по полю kind, а не по тексту: текст зависит от языка."""
+
+
 class JsonConsole:
     """Для приложения-хозяина (значок в строке меню): каждое событие и состояние отдельной строкой JSON."""
 
@@ -787,7 +780,10 @@ class JsonConsole:
                 os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
     def event(self, text):
-        self._print({"type": "event", "time": time.strftime("%H:%M:%S"), "text": text})
+        payload = {"type": "event", "time": time.strftime("%H:%M:%S"), "text": str(text)}
+        if isinstance(text, StoppedText):
+            payload["kind"] = "stopped"
+        self._print(payload)
 
     def frame(self, payload):
         self._print({"type": "frame", **payload})
@@ -992,7 +988,8 @@ class Reminder:
             "quiet": self.quiet and not paused,
             "paused": paused,
             "walking": self.walk_until > now,
-            "idea": BREAK_IDEAS[(self.reminders - 1) % len(BREAK_IDEAS)] if self.overdue and self.reminders else None,
+            "idea": break_idea(self.reminders - 1) if self.overdue and self.reminders else None,
+            "idea_text": break_idea_text(self.reminders - 1) if self.overdue and self.reminders else None,
             "paused_until": self.paused_until if paused else None,
             "distance_cm": round(distance_cm(face_share)) if face_share > 0 else None,
             "breaks": tracker.breaks,
@@ -1011,7 +1008,7 @@ class Reminder:
             if self._suspend_start is None:
                 self._begin_suspend(now)
             self._last_step_at = now
-            self.console.status("Екран вимкнено: камера теж", self.state(now))
+            self.console.status(t("status.screen_off"), self.state(now))
             return
         if self._suspend_start is not None:
             self._end_suspend(now)
@@ -1044,7 +1041,7 @@ class Reminder:
             self.tracker.hold(now)
         if self.tracker.breaks != self._breaks_seen:
             self._breaks_seen = self.tracker.breaks
-            self.console.event(f"Перерву зараховано (усього {self._breaks_seen}). Таймер сидіння скинуто.")
+            self.console.event(t("event.break_counted", n=self._breaks_seen))
             self._finish_card()
         self._sync_card(now)
         self._send_camera_frame()
@@ -1057,12 +1054,12 @@ class Reminder:
 
     def _announce_call(self, in_call, quiet):
         if in_call and not self._in_call:
-            self.console.event("Дзвінок розпочався: нагадування відкладено.")
+            self.console.event(t("event.call_started"))
         elif self._in_call and not in_call:
             after = self.args.after_call
-            self.console.event(f"Дзвінок закінчився, мовчу ще {after:g} хв." if after > 0 else "Дзвінок закінчився.")
+            self.console.event(t("event.call_ended_quiet", minutes=f"{after:g}") if after > 0 else t("event.call_ended"))
         if self.quiet and not quiet:
-            self.console.event("Нагадування знову ввімкнено.")
+            self.console.event(t("event.quiet_over"))
         self._in_call, self.quiet = in_call, quiet
 
     def _begin_suspend(self, now):
@@ -1076,12 +1073,12 @@ class Reminder:
             if card is not None and card.is_open:
                 card.close()
         self._seen_now = self._typing = False
-        self.console.event("Екран вимкнено або заблоковано: камеру закрито.")
+        self.console.event(t("event.screen_off"))
 
     def _end_suspend(self, now):
         start, self._suspend_start = self._suspend_start, None
         self._unobserved(start, now)
-        self.console.event("Екран знову ввімкнено: камеру відкрито.")
+        self.console.event(t("event.screen_on"))
 
     def _unobserved(self, start, now):
         """Промежуток без наблюдений. Засчитываем его как отход, кроме одного случая: когда висела карточка «пора
@@ -1093,18 +1090,18 @@ class Reminder:
         credit = (not self.overdue) or left_before or now - start >= UNOBSERVED_CREDIT_S
         tracker.unobserved(start, now, credit)
         if not credit:
-            self.console.event("Сон або вимкнений екран не зараховано як перерву: спершу треба було встати.")
+            self.console.event(t("event.sleep_not_counted"))
 
     def _ensure_camera(self, now):
         monitor = self.monitor
         if monitor is not None and not monitor.is_alive():
-            reason = monitor.error or "потік камери зупинився"
+            reason = monitor.error or t("camera.stream_stopped")
             self.monitor = None
             if not self.ever_ok:
                 # Камера не заработала ни разу: разрешение или не та камера, повтор не поможет.
-                self.fatal = f"камера не запустилася: {reason.rstrip('.')}. {CAMERA_HINT}"
+                self.fatal = t("fatal.camera", reason=reason.rstrip("."), hint=camera_hint())
                 return
-            self.console.event(f"Камера зникла ({reason}). Пробую знову через {self.backoff:g} с.")
+            self.console.event(t("event.camera_lost", reason=reason, seconds=f"{self.backoff:g}"))
             self.next_start = now + self.backoff
             self.backoff = min(self.backoff * 2, RETRY_MAX_S)
         if self.monitor is None and now >= self.next_start:
@@ -1123,8 +1120,8 @@ class Reminder:
         if self.card is not None and self._show_card(now, chime=True):
             self.console.event(text)
             return
-        shown = self.notify_fn("Час пройтись", text)
-        self.console.event(text if shown else text + " (сповіщення недоступні, показав вікно)")
+        shown = self.notify_fn(t("app.name"), text)
+        self.console.event(text if shown else text + t("reminder.windowed"))
 
     def _show_card(self, now, chime=False):
         """Пока вы за столом, карточка оранжевая и говорит, что программа вас видит. Как только программа решила, что вы
@@ -1134,23 +1131,23 @@ class Reminder:
         gained = min(tracker.rest_progress(now), tracker.break_s * 0.99)  # 100% только когда перерыв засчитан
         left = human_duration(tracker.break_s - gained)
         if away is not None:
-            mode, title, idea = "walk", "Перерва йде", ""
-            body = f"Ви встали, так тримати. Пройдіться ще {left}."
-            status = f"✓ Вас немає за столом: {timer_text(away)}"
+            mode, title, idea = "walk", t("card.walk.title"), ""
+            body = t("card.walk.body", left=left)
+            status = t("card.walk.status", time=timer_text(away))
             self._walking = True
         else:
-            mode, title = "alert", "Час пройтись"
-            idea = BREAK_IDEAS[(self.reminders - 1) % len(BREAK_IDEAS)]
+            mode, title = "alert", t("card.alert.title")
+            idea = break_idea(self.reminders - 1)
             if self._walking:  # только что вернулись
                 self._walking = False
                 if gained == 0:  # отлучка оказалась короче минимума и не засчитана: говорим об этом, а не молчим
                     self._short_until = now + 10
             if gained > 0:
-                body = f"Ви повернулися. Перерви набрано {timer_text(gained)} із {timer_text(tracker.break_s)}. Пройдіться ще {left}."
+                body = t("card.back.body", have=timer_text(gained), need=timer_text(tracker.break_s), left=left)
             else:
                 body = reminder_text(tracker.sitting_for(now) or 0.0, self.args.break_min)
             if now < self._short_until:
-                body = f"Відлучка коротша за {human_duration(tracker.min_away_s)} не рахується. {body}"
+                body = t("card.short.body", min=human_duration(tracker.min_away_s), rest=body)
             status = self._seen_status()
         return self.card.show(title, body, status, gained / tracker.break_s if gained > 0 else None, idea=idea,
                               scale=self._card_scale(now) if mode == "alert" else 1.0, chime=chime, mode=mode)
@@ -1158,12 +1155,12 @@ class Reminder:
     def _seen_status(self):
         """Что программа видит сейчас: по последней проверке камеры, а не по сглаженному вердикту (он запаздывает)."""
         if self.monitor is None:
-            return "○ Камера недоступна, таймер іде як раніше"
+            return t("seen.no_camera")
         if self._seen_now:
-            return "● Бачу вас за столом"
+            return t("seen.seen")
         if self._typing:
-            return "● Бачу, що ви працюєте за комп’ютером"
-        return "○ Не бачу вас… перевіряю"
+            return t("seen.typing")
+        return t("seen.not_seen")
 
     def _card_scale(self, now):
         """Чем дольше карточку игнорируют, тем она крупнее: через каждые --grow-after минут на ступень."""
@@ -1216,14 +1213,14 @@ class Reminder:
         self._calib_until = 0.0
         if len(self._calib_samples) < CALIBRATE_MIN_SAMPLES:
             self.calibration = {"status": "failed"}
-            self.console.event("Не вдалося виміряти звичну посадку: камера вас майже не бачила.")
+            self.console.event(t("event.calibration_failed"))
             return
         samples = sorted(self._calib_samples)
         normal = round(samples[len(samples) // 2])
         close = min(80, max(25, round(normal * CLOSE_RATIO / 5) * 5))
         self.args.close_cm = close
         self.calibration = {"status": "done", "normal_cm": normal, "close_cm": close}
-        self.console.event(f"Звична відстань ~{normal} см, попереджаю ближче за {close} см.")
+        self.console.event(t("event.calibration_done", normal=normal, close=close))
 
     def _check_close(self, now, quiet):
         """Мягкое предупреждение, если вы долго сидите слишком близко к камере (а значит, к экрану).
@@ -1250,8 +1247,8 @@ class Reminder:
             return
         self._close_warned = now
         shown = round(distance_cm(face_share)) if face_share > 0 else round(self.args.close_cm)
-        self.console.event(f"Ви близько до екрана (~{shown} см). Відсуньтеся, щоб очі не втомлювались.")
-        self.near.show("Ви близько до екрана", f"Зараз приблизно {shown} см. Відсуньтеся: очам так легше.",
+        self.console.event(t("event.close_warning", cm=shown))
+        self.near.show(t("card.near.title"), t("card.near.body", cm=shown),
                        "", None, scale=0.9, chime=False, mode="near")
 
     def _show_preview(self, now):
@@ -1262,8 +1259,8 @@ class Reminder:
             return
         self._preview_card = card
         self._preview_until = now + PREVIEW_SECONDS
-        card.show("Час пройтись", "Так виглядатиме нагадування. Це лише перегляд, ваш таймер не змінився.",
-                  self._seen_status(), None, idea=BREAK_IDEAS[0], chime=True, mode="alert")
+        card.show(t("card.alert.title"), t("card.preview.body"),
+                  self._seen_status(), None, idea=break_idea(0), chime=True, mode="alert")
 
     def _end_preview(self):
         self._preview_until = 0.0
@@ -1289,7 +1286,7 @@ class Reminder:
 
     def _finish_card(self):
         if self.card is not None and self.overdue:
-            self.card.finish("Перерву зараховано", "Таймер сидіння скинуто.")
+            self.card.finish(t("card.done.title"), t("card.done.body"))
         self.overdue, self.overdue_since = False, None
         self._walking = False
 
@@ -1305,7 +1302,7 @@ class Reminder:
     def summary(self):
         now = self.clock()
         longest = max(self.tracker.longest_s, self.tracker.sitting_for(now) or 0.0)
-        return f"Підсумок: перерв зараховано {self.tracker.breaks}, найдовша сесія {format_duration(longest)}."
+        return t("run.summary", breaks=self.tracker.breaks, longest=format_duration(longest))
 
 
 def run(args, step_away, env=None):
@@ -1313,11 +1310,12 @@ def run(args, step_away, env=None):
     instance_lock = (env.lock or acquire_instance_lock)()  # держим до конца работы
     if instance_lock is None:
         (env.console or (JsonConsole() if args.json else Console())).event(
-            "Вже запущено: застосунок у рядку меню або інший термінал. Зупиніть його й запустіть знову.")
+            t("run.already"))
         return 1
     app = Reminder(args, step_away, env)
-    calls = "" if args.no_call_detect else ", на дзвінках мовчу"
-    app.console.event(f"Час пройтись {VERSION} від {AUTHOR}. Стежу за камерою {args.camera}. Ліміт {args.limit:g} хв, перерва від {args.break_min:g} хв{calls}. Ctrl+C: вихід.")
+    calls = "" if args.no_call_detect else t("run.banner_calls")
+    app.console.event(t("run.banner", version=VERSION, author=AUTHOR, camera=args.camera, limit=f"{args.limit:g}",
+                        brk=f"{args.break_min:g}", calls=calls))
     try:
         while app.fatal is None and not app.stop_requested and not getattr(app.console, "closed", False):
             app.step(app.clock())
@@ -1328,14 +1326,14 @@ def run(args, step_away, env=None):
         app.close()
     app.console.event(app.summary())
     if app.fatal:
-        app.console.event(f"Зупинено: {app.fatal}")
+        app.console.event(StoppedText(t("run.stopped", reason=app.fatal)))
         return 1
     return 0
 
 
 def doctor(args, step_away, out=print, sleep=time.sleep):
-    """Перевірка того, що потрібно саме цьому застосунку: камера, модель, обличчя, сповіщення, картка, дзвінки."""
-    out("Діагностика")
+    """Проверка того, что нужно именно этому приложению: камера, модель, лицо, уведомления, карточка, звонки."""
+    out(t("doctor.title"))
     out(f"  Python    : {sys.version.split()[0]}")
     out(f"  OpenCV    : {step_away.cv2.__version__}")
     out(f"  MediaPipe : {step_away.mp.__version__}")
@@ -1351,13 +1349,12 @@ def doctor(args, step_away, out=print, sleep=time.sleep):
             sleep(0.1)
         capture.release()
         if frame is None:
-            out(f"- Камера {args.camera}    : НЕМАЄ КАДРІВ. Дозвольте доступ до камери вашому терміналу: "
-                "Системні налаштування → Конфіденційність і безпека → Камера")
+            out(t("doctor.camera.noframes", n=args.camera))
             failures += 1
         else:
-            out(f"- Камера {args.camera}    : OK, кадри йдуть ({frame.shape[1]}x{frame.shape[0]})")
+            out(t("doctor.camera.ok", n=args.camera, w=frame.shape[1], h=frame.shape[0]))
     except RuntimeError as error:
-        out(f"- Камера {args.camera}    : ПОМИЛКА. {error} {CAMERA_HINT}")
+        out(t("doctor.camera.error", n=args.camera, error=error, hint=camera_hint()))
         failures += 1
 
     if frame is not None:
@@ -1365,112 +1362,96 @@ def doctor(args, step_away, out=print, sleep=time.sleep):
         try:
             monitor = step_away.PresenceMonitor(camera_index=args.camera, desk_share=share_for_distance(args.desk_cm))
             found, _ = monitor._detect_face(None, frame)
-            out("- Модель        : OK, завантажується й працює (модель обличчя дальнього радіуса)")
+            out(t("doctor.model.ok"))
             share = monitor.face_share
             if share <= 0:
-                out("- Обличчя       : не знайдено. Сядьте перед камерою як зазвичай і запустіть ще раз")
+                out(t("doctor.face.none"))
             else:
                 cm = distance_cm(share)
-                seen = f"займає {share:.0%} ширини кадру, це приблизно {cm:.0f} см до камери (оцінка груба)"
+                seen = t("doctor.face.share", share=f"{share:.0%}", cm=f"{cm:.0f}")
                 if not found:
-                    out(f"- Обличчя       : знайдено, але далеко: {seen}. Поріг «за столом» {args.desk_cm:g} см: далі "
-                        "програма вважає, що вас немає. Сядьте ближче або збільште --desk-cm")
+                    out(t("doctor.face.far", seen=seen, desk=f"{args.desk_cm:g}"))
                 else:
                     reserve = args.desk_cm / cm
-                    verdict = "OK" if reserve >= 1.25 else "НА МЕЖІ: трохи далі, і програма вирішить, що ви пішли"
-                    out(f"- Обличчя       : знайдено, {seen}. Поріг «за столом» {args.desk_cm:g} см, запас ×{reserve:.1f}. {verdict}")
+                    verdict = "OK" if reserve >= 1.25 else t("doctor.face.edge")
+                    out(t("doctor.face.ok", seen=seen, desk=f"{args.desk_cm:g}", reserve=f"{reserve:.1f}", verdict=verdict))
         except Exception as error:
-            out(f"- Модель        : ПОМИЛКА. {error}")
+            out(t("doctor.model.error", error=error))
             failures += 1
         finally:
             if monitor is not None and hasattr(monitor, "release"):
                 monitor.release()
 
-    outcome = notify_outcome("Час пройтись", "Перевірка: якщо ви це бачите, сповіщення працюють.", prompt=True)
-    out(f"- Сповіщення    : {describe_delivery(outcome)}")
+    outcome = notify_outcome(t("doctor.notify.title"), t("doctor.notify.body"), prompt=True)
+    out(t("doctor.notify", text=describe_delivery(outcome)))
     if outcome not in OK_OUTCOMES:
         failures += 1
 
     if CardWindow.available():
         card = CardWindow()
-        card.show("Перевірка картки", "Якщо ви бачите цю картку в куті екрана, вона працює. Зараз вона зникне.")
+        card.show(t("doctor.card.title"), t("doctor.card.body"))
         sleep(3)
-        card.finish("Картка працює", "")
-        out("- Картка        : показано на 3 секунди у правому верхньому куті екрана; ви її бачили?")
+        card.finish(t("doctor.card.done"), "")
+        out(t("doctor.card.shown"))
     else:
-        out("- Картка        : не зібрано (з неї складається нагадування, що висить до перерви): ./notifier/build.sh")
+        out(t("doctor.card.missing"))
 
     mic = mic_in_use()
-    names = {True: "зайнятий дзвінком (диктування в Handy не рахується)", False: "вільний", None: "визначити не вдалося"}
-    out(f"- Мікрофон      : {names[mic]}. Зайдіть у дзвінок і запустіть ще раз: має бути «зайнятий»")
+    names = {True: t("doctor.mic.busy"), False: t("doctor.mic.free"), None: t("doctor.mic.unknown")}
+    out(t("doctor.mic", state=names[mic]))
 
     idle = step_away._input_idle_seconds()
-    out("- Введення      : " + ("не визначити" if idle is None else f"{idle:.0f} с від останнього натискання чи руху миші"))
+    out(t("doctor.input", text=t("doctor.input.unknown") if idle is None else t("doctor.input.idle", seconds=f"{idle:.0f}")))
 
     out("")
-    out(f"Потрібна увага: {failures}." if failures else "Усе потрібне працює.")
+    out(t("doctor.attention", n=failures) if failures else t("doctor.ok"))
     return 1 if failures else 0
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(description="Нагадування пройтися, якщо довго сидите",
-                                     epilog=f"Автор: {AUTHOR} ({AUTHOR_URL})")
-    parser.add_argument("--version", action="version", version=f"Час пройтись {VERSION}, автор {AUTHOR} ({AUTHOR_URL})")
-    parser.add_argument("--limit", type=float, default=DEFAULT_LIMIT_MIN,
-                        help="скільки хвилин можна сидіти поспіль (за замовчуванням %(default)s)")
-    parser.add_argument("--break-min", type=float, default=DEFAULT_BREAK_MIN,
-                        help="скільки хвилин поза столом потрібно для перерви (за замовчуванням %(default)s)")
-    parser.add_argument("--break-window", type=float, default=DEFAULT_BREAK_WINDOW_MIN,
-                        help="за скільки хвилин відлучки складаються в одну перерву, 0: потрібна одна безперервна (за замовчуванням %(default)s)")
-    parser.add_argument("--remind-every", type=float, default=DEFAULT_REMIND_EVERY_MIN,
-                        help="як часто повторювати нагадування, поки ви сидите (за замовчуванням %(default)s хв)")
-    parser.add_argument("--after-call", type=float, default=DEFAULT_AFTER_CALL_MIN,
-                        help="скільки хвилин мовчати після дзвінка (за замовчуванням %(default)s)")
-    parser.add_argument("--no-call-detect", action="store_true",
-                        help="не мовчати на дзвінках (якщо мікрофон зайнятий увесь день)")
-    parser.add_argument("--ignore-mic-app", action="append", default=[], metavar="НАЗВА",
-                        help="не вважати дзвінком мікрофон цієї програми (назва як у папці НАЗВА.app; Handy вже враховано), "
-                             "можна повторювати")
-    parser.add_argument("--camera", type=int, default=0,
-                        help="номер камери; якщо ввімкнулась не та (iPhone, зовнішня), спробуйте 1 (за замовчуванням %(default)s)")
-    parser.add_argument("--close-cm", type=float, default=CLOSE_CM,
-                        help="ближче скількох сантиметрів від камери попереджати «ви близько до екрана» "
-                             "(за замовчуванням %(default)s)")
-    parser.add_argument("--no-close-warn", action="store_true",
-                        help="не попереджати, що ви сидите надто близько до екрана")
-    parser.add_argument("--desk-cm", type=float, default=DESK_CM,
-                        help="далі скількох сантиметрів від камери (оцінка за розміром обличчя) ви не за столом "
-                             "(за замовчуванням %(default)s)")
-    parser.add_argument("--grow-after", type=float, default=DEFAULT_GROW_AFTER_MIN,
-                        help="через скільки хвилин ігнорування картка стає більшою (і ще раз через стільки ж), "
-                             "0: не рости (за замовчуванням %(default)s)")
-    parser.add_argument("--screen", choices=("cursor", "main"), default="cursor",
-                        help="на якому екрані показувати картку: cursor (де курсор, переходить за вами) або main "
-                             "(основний) (за замовчуванням %(default)s)")
-    parser.add_argument("--no-card", action="store_true",
-                        help="не показувати картку, що висить до зарахованої перерви (лише сповіщення)")
-    parser.add_argument("--json", action="store_true",
-                        help="виводити події й стан рядками JSON (для застосунку в рядку меню)")
-    parser.add_argument("--control-stdin", action="store_true",
-                        help="приймати команди pause [хв], resume, quit зі stdin (для застосунку в рядку меню)")
-    parser.add_argument("--debug", action="store_true",
-                        help="друкувати результат кожної перевірки; кадри камери зберігаються в .debug_frames/")
-    parser.add_argument("--doctor", action="store_true", help="перевірити камеру, модель, сповіщення, картку та дзвінки")
-    parser.add_argument("--test-notify", action="store_true", help="показати тестове сповіщення й вийти")
+    # Язык нужен до разбора остальных флагов: от него зависят тексты справки.
+    early = argparse.ArgumentParser(add_help=False)
+    early.add_argument("--lang")
+    l10n.set_language(l10n.resolve(early.parse_known_args(argv)[0].lang))
+    parser = argparse.ArgumentParser(description=t("cli.description"), epilog=t("cli.epilog", author=AUTHOR, url=AUTHOR_URL))
+    parser.add_argument("--version", action="version",
+                        version=t("cli.version", version=VERSION, author=AUTHOR, url=AUTHOR_URL))
+    parser.add_argument("--lang", choices=l10n.LANGS, default=l10n.get_language(), help=t("help.lang"))
+    parser.add_argument("--limit", type=float, default=DEFAULT_LIMIT_MIN, help=t("help.limit"))
+    parser.add_argument("--break-min", type=float, default=DEFAULT_BREAK_MIN, help=t("help.break_min"))
+    parser.add_argument("--break-window", type=float, default=DEFAULT_BREAK_WINDOW_MIN, help=t("help.break_window"))
+    parser.add_argument("--remind-every", type=float, default=DEFAULT_REMIND_EVERY_MIN, help=t("help.remind_every"))
+    parser.add_argument("--after-call", type=float, default=DEFAULT_AFTER_CALL_MIN, help=t("help.after_call"))
+    parser.add_argument("--no-call-detect", action="store_true", help=t("help.no_call_detect"))
+    parser.add_argument("--ignore-mic-app", action="append", default=[], metavar=t("help.metavar_name"),
+                        help=t("help.ignore_mic_app"))
+    parser.add_argument("--camera", type=int, default=0, help=t("help.camera"))
+    parser.add_argument("--close-cm", type=float, default=CLOSE_CM, help=t("help.close_cm"))
+    parser.add_argument("--no-close-warn", action="store_true", help=t("help.no_close_warn"))
+    parser.add_argument("--desk-cm", type=float, default=DESK_CM, help=t("help.desk_cm"))
+    parser.add_argument("--grow-after", type=float, default=DEFAULT_GROW_AFTER_MIN, help=t("help.grow_after"))
+    parser.add_argument("--screen", choices=("cursor", "main"), default="cursor", help=t("help.screen"))
+    parser.add_argument("--no-card", action="store_true", help=t("help.no_card"))
+    parser.add_argument("--json", action="store_true", help=t("help.json"))
+    parser.add_argument("--control-stdin", action="store_true", help=t("help.control_stdin"))
+    parser.add_argument("--debug", action="store_true", help=t("help.debug"))
+    parser.add_argument("--doctor", action="store_true", help=t("help.doctor"))
+    parser.add_argument("--test-notify", action="store_true", help=t("help.test_notify"))
     args = parser.parse_args(argv)
+    l10n.set_language(args.lang)
     for name in ("limit", "break_min", "remind_every", "desk_cm"):
         if getattr(args, name) <= 0:
-            parser.error(f"--{name.replace('_', '-')} має бути більше за нуль")
+            parser.error(t("error.positive", name=name.replace("_", "-")))
     if args.grow_after < 0:
-        parser.error("--grow-after не може бути від’ємним")
+        parser.error(t("error.grow_negative"))
     return args
 
 
 def main(argv=None):
     args = parse_args(argv)
     if args.test_notify:
-        outcome = notify_outcome("Час пройтись", "Тестове сповіщення: якщо ви це бачите, усе працює.", prompt=True)
-        print(f"Сповіщення: {describe_delivery(outcome)}")
+        outcome = notify_outcome(t("app.name"), t("test_notify.body"), prompt=True)
+        print(t("test_notify.result", text=describe_delivery(outcome)))
         return 0 if outcome in OK_OUTCOMES else 1
     step_away = load_step_away()
     if args.doctor:
