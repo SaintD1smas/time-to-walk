@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect and what did you get?
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac model
+      placeholder: macOS 15.1, MacBook Air M3
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `python sit_reminder.py --doctor`
+      description: Run it sitting where you usually sit. Remove anything private.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Engine log
+      description: The end of `~/Library/Logs/Час пройтись/engine.log`
+      render: text
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options: [Menu bar app (build.sh --install), Terminal (sit_reminder.py), start.command]

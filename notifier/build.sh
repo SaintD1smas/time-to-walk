@@ -18,9 +18,10 @@ NAME="Час пройтись.app"
 APP=".build/$NAME"
 rm -rf "$APP" ".build/Пора пройтись.app" ".build/AppIcon.iconset"  # второе: прежнее имя; два пакета с одним id путают систему
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O main.swift Args.swift Notify.swift Card.swift Paths.swift Settings.swift Engine.swift Icon.swift Popover.swift StatsDay.swift Insights.swift CameraView.swift Host.swift \
+swiftc -O main.swift Args.swift L10n.swift L10nEnglish.swift Notify.swift Card.swift Paths.swift Settings.swift Engine.swift Icon.swift Popover.swift StatsDay.swift Insights.swift CameraView.swift Host.swift \
     -o "$APP/Contents/MacOS/pora-notifier"
 cp Info.plist "$APP/Contents/Info.plist"
+cp -R Resources/*.lproj "$APP/Contents/Resources/"  # the app name and the camera prompt in English and Ukrainian
 /usr/libexec/PlistBuddy -c "Add :PoraProjectDir string $PROJECT" "$APP/Contents/Info.plist"
 cp /System/Library/Sounds/Glass.aiff "$APP/Contents/Resources/Glass.aiff"  # свой же системный звук: файл в репозиторий не кладём
 "$APP/Contents/MacOS/pora-notifier" --make-icon .build/AppIcon.iconset
