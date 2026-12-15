@@ -244,3 +244,19 @@ def test_doctor_never_touches_system_events(step_away, face, monkeypatch):
     assert code == 0
     assert calls, "уведомление должно было уйти через osascript"
     assert all("System Events" not in " ".join(cmd) for cmd in calls)
+
+
+def test_doctor_speaks_english_by_default(step_away, face, monkeypatch):
+    import l10n
+
+    monkeypatch.delenv("PORA_LANG", raising=False)
+    l10n.set_language(None)
+    monkeypatch.setattr(step_away, "open_camera", lambda index: FakeCap({"frame": face}))
+    lines = []
+    code = sr.doctor(sr.parse_args([]), step_away, out=lines.append, sleep=lambda s: None)
+    text = "\n".join(lines)
+    assert code == 0
+    assert text.startswith("Diagnostics")
+    assert re.search(r"Face\s+: found, takes \d+% of the frame width, about \d+ cm from the camera", text)
+    assert "Everything needed works." in text
+    assert not re.search(r"[А-Яа-яІіЇїЄєҐґ]", text.replace("Час пройтись", ""))
