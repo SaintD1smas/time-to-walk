@@ -4,10 +4,17 @@
 <dict>
 	<key>CFBundleIdentifier</key>
 	<string>ru.saintd1smas.pora-proyti.notifier</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>uk</string>
+	</array>
 	<key>CFBundleName</key>
-	<string>Час пройтись</string>
+	<string>Time to Walk</string>
 	<key>CFBundleDisplayName</key>
-	<string>Час пройтись</string>
+	<string>Time to Walk</string>
 	<key>CFBundleExecutable</key>
 	<string>pora-notifier</string>
 	<key>CFBundlePackageType</key>
@@ -19,7 +26,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Камера потрібна, щоб бачити, чи ви сидите за столом. Кадри ніде не зберігаються й нікуди не надсилаються.</string>
+	<string>The camera is needed to see whether you are sitting at the desk. Frames are never saved or sent anywhere.</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
 	<key>LSUIElement</key>

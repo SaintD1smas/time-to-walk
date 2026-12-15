@@ -12,6 +12,7 @@ final class Engine {
     var onState: (([String: Any]) -> Void)?
     var onEvent: ((String) -> Void)?
     var onFrame: (([String: Any]) -> Void)?   // кадр для окна «Що бачить камера»
+    var onStopped: ((String) -> Void)?   // the engine gave up (for example, no camera): its explanation
     var onExit: ((Int32, Bool) -> Void)?   // код выхода, остановили ли его мы сами
 
     private var process: Process?
@@ -35,6 +36,7 @@ final class Engine {
         var environment = ProcessInfo.processInfo.environment
         environment["PORA_APP"] = appPath          // карточка и сповіщення идут от этого же приложения
         environment["PYTHONUNBUFFERED"] = "1"
+        environment["PORA_LANG"] = L10n.language      // the engine, the card and the notifications speak the same language
         task.environment = environment
         let output = Pipe()
         let inbox = Pipe()
@@ -88,7 +90,10 @@ final class Engine {
                   let type = object["type"] as? String else { continue }
             DispatchQueue.main.async {
                 if type == "state" { self.onState?(object) }
-                else if type == "event", let text = object["text"] as? String { self.onEvent?(text) }
+                else if type == "event", let text = object["text"] as? String {
+                    if (object["kind"] as? String) == "stopped" { self.onStopped?(text) }
+                    self.onEvent?(text)
+                }
                 else if type == "frame" { self.onFrame?(object) }
             }
         }
@@ -103,7 +108,7 @@ final class Engine {
         guard let handle = FileHandle(forWritingAtPath: path) else { return nil }
         handle.seekToEndOfFile()
         let stamp = ISO8601DateFormatter().string(from: Date())
-        handle.write("--- запуск движка \(stamp) ---\n".data(using: .utf8) ?? Data())
+        handle.write("--- engine start \(stamp) ---\n".data(using: .utf8) ?? Data())
         return handle
     }
 }

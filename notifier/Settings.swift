@@ -19,6 +19,7 @@ struct Settings: Codable, Equatable {
     var goalBreaks = 6.0    // цель на день: сколько перерв зачесть (только для приложения, движку не нужна)
     var summaryOn = true    // вечером прислать итог дня уведомлением
     var summaryHour = 18.0  // во сколько
+    var language = "en"     // interface language: en or uk (applies after the app restarts)
 
     init() {}
 
@@ -41,6 +42,7 @@ struct Settings: Codable, Equatable {
         normalCm = try c.decodeIfPresent(Double.self, forKey: .normalCm) ?? d.normalCm
         summaryOn = try c.decodeIfPresent(Bool.self, forKey: .summaryOn) ?? d.summaryOn
         summaryHour = try c.decodeIfPresent(Double.self, forKey: .summaryHour) ?? d.summaryHour
+        language = L10n.normalize(try c.decodeIfPresent(String.self, forKey: .language) ?? "") ?? d.language
     }
 
     static func load() -> Settings {
@@ -96,6 +98,7 @@ struct SettingsActions {
     var calibrate: () -> Void
     var showCamera: () -> Void
     var preview: () -> Void
+    var relaunch: () -> Void
 }
 
 // MARK: детали окна
@@ -245,11 +248,11 @@ struct SettingsView: View {
     let actions: SettingsActions
 
     private var distanceLine: (text: String, color: Color) {
-        guard host.state.camera else { return ("Камера зараз не працює: відстань невідома", Palette.grey) }
-        guard let now = host.state.distance else { return ("Не бачу вас: станьте перед камерою, щоб побачити відстань", Palette.grey) }
+        guard host.state.camera else { return (tr("Камера зараз не працює: відстань невідома"), Palette.grey) }
+        guard let now = host.state.distance else { return (tr("Не бачу вас: станьте перед камерою, щоб побачити відстань"), Palette.grey) }
         return Double(now) <= model.settings.deskCm
-            ? ("Зараз ~\(now) см: ви за столом", Palette.green)
-            : ("Зараз ~\(now) см: це вже далі за межу, не за столом", Palette.orange)
+            ? (tr("Зараз ~\(now) см: ви за столом"), Palette.green)
+            : (tr("Зараз ~\(now) см: це вже далі за межу, не за столом"), Palette.orange)
     }
 
     /// Замер звичної посадки: камера бачить вас збоку (ноутбук стоїть не перед вами), тому поріг краще рахувати від вашої норми.
@@ -258,16 +261,16 @@ struct SettingsView: View {
         let running = calibration?.status == "running"
         let detail: String
         if running {
-            detail = "Сидьте як зазвичай і дивіться на монітор: ще \(calibration?.left ?? 0) с"
+            detail = tr("Сидьте як зазвичай і дивіться на монітор: ще \(calibration?.left ?? 0) с")
         } else if calibration?.status == "failed" {
-            detail = "Не вийшло: камера вас майже не бачила. Спробуйте ще раз"
+            detail = tr("Не вийшло: камера вас майже не бачила. Спробуйте ще раз")
         } else if model.settings.normalCm > 0 {
-            detail = "Ваша норма ~\(Int(model.settings.normalCm)) см, поріг ставиться на чверть ближче"
+            detail = tr("Ваша норма ~\(Int(model.settings.normalCm)) см, поріг ставиться на чверть ближче")
         } else {
-            detail = "Камера бачить вас збоку, тож краще виміряти вашу звичну відстань"
+            detail = tr("Камера бачить вас збоку, тож краще виміряти вашу звичну відстань")
         }
-        return SettingRow("Звична посадка", detail) {
-            Button { actions.calibrate() } label: { Text(running ? "Вимірюю…" : "Виміряти") }
+        return SettingRow(tr("Звична посадка"), detail) {
+            Button { actions.calibrate() } label: { Text(running ? tr("Вимірюю…") : tr("Виміряти")) }
                 .buttonStyle(TileButtonStyle())
                 .frame(width: 110)
                 .disabled(running)
@@ -277,49 +280,49 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                SettingsGroup("Нагадування", icon: "bell") {
-                    SettingRow("Сидіти без перерви", "Після цього часу з’явиться картка") {
-                        StepperPill(value: $model.settings.limit, range: 5...180, step: 5, unit: "хв")
+                SettingsGroup(tr("Нагадування"), icon: "bell") {
+                    SettingRow(tr("Сидіти без перерви"), tr("Після цього часу з’явиться картка")) {
+                        StepperPill(value: $model.settings.limit, range: 5...180, step: 5, unit: tr("хв"))
                     }
-                    ChipRow(options: [30, 45, 60, 90], value: $model.settings.limit, unit: "хв")
+                    ChipRow(options: [30, 45, 60, 90], value: $model.settings.limit, unit: tr("хв"))
                     Rule()
-                    SettingRow("Довжина перерви", "Стільки ходити, щоб вона зарахувалась") {
-                        StepperPill(value: $model.settings.breakMin, range: 1...30, step: 1, unit: "хв")
+                    SettingRow(tr("Довжина перерви"), tr("Стільки ходити, щоб вона зарахувалась")) {
+                        StepperPill(value: $model.settings.breakMin, range: 1...30, step: 1, unit: tr("хв"))
                     }
-                    ChipRow(options: [3, 5, 10, 15], value: $model.settings.breakMin, unit: "хв")
+                    ChipRow(options: [3, 5, 10, 15], value: $model.settings.breakMin, unit: tr("хв"))
                     Rule()
-                    SettingRow("Нагадувати знову", "Якщо картку ігнорують, повтор і звук кожні") {
-                        StepperPill(value: $model.settings.remindEvery, range: 1...30, step: 1, unit: "хв")
+                    SettingRow(tr("Нагадувати знову"), tr("Якщо картку ігнорують, повтор і звук кожні")) {
+                        StepperPill(value: $model.settings.remindEvery, range: 1...30, step: 1, unit: tr("хв"))
                     }
                     Rule()
-                    SettingRow("Мета на день", "Скільки перерв хочете зарахувати") {
-                        StepperPill(value: $model.settings.goalBreaks, range: 1...20, step: 1, unit: "перерв")
+                    SettingRow(tr("Мета на день"), tr("Скільки перерв хочете зарахувати")) {
+                        StepperPill(value: $model.settings.goalBreaks, range: 1...20, step: 1, unit: tr("перерв"))
                     }
                 }
-                SettingsGroup("Картка", icon: "rectangle.on.rectangle") {
-                    SettingRow("Показувати картку", "Оранжева, поверх вікон, поки ви не підете") {
+                SettingsGroup(tr("Картка"), icon: "rectangle.on.rectangle") {
+                    SettingRow(tr("Показувати картку"), tr("Оранжева, поверх вікон, поки ви не підете")) {
                         Toggle("", isOn: $model.settings.showCard).labelsHidden().toggleStyle(.switch)
                     }
                     Rule()
-                    SettingRow("Екран", "Де вона з’являється") {
+                    SettingRow(tr("Екран"), tr("Де вона з’являється")) {
                         Picker("", selection: $model.settings.screen) {
-                            Text("Де курсор").tag("cursor")
-                            Text("Основний").tag("main")
+                            Text(tr("Де курсор")).tag("cursor")
+                            Text(tr("Основний")).tag("main")
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .frame(width: 190)
                     }
                     Rule()
-                    SettingRow("Росте, якщо ігнорувати", "Трохи більшою щоразу через стільки хвилин") {
-                        StepperPill(value: $model.settings.growAfter, range: 0...60, step: 1, unit: "хв", zeroText: "не росте")
+                    SettingRow(tr("Росте, якщо ігнорувати"), tr("Трохи більшою щоразу через стільки хвилин")) {
+                        StepperPill(value: $model.settings.growAfter, range: 0...60, step: 1, unit: tr("хв"), zeroText: tr("не росте"))
                     }
-                    Button { actions.preview() } label: { Label("Показати, як це виглядає", systemImage: "eye") }
+                    Button { actions.preview() } label: { Label(tr("Показати, як це виглядає"), systemImage: "eye") }
                         .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.orange))
                 }
-                SettingsGroup("Камера і дзвінки", icon: "camera") {
-                    SettingRow("Межа столу", "Ближче цієї відстані ви вважаєтесь за столом") {
-                        Text("\(Int(model.settings.deskCm)) см").font(.callout.weight(.semibold)).monospacedDigit()
+                SettingsGroup(tr("Камера і дзвінки"), icon: "camera") {
+                    SettingRow(tr("Межа столу"), tr("Ближче цієї відстані ви вважаєтесь за столом")) {
+                        Text(tr("\(Int(model.settings.deskCm)) см")).font(.callout.weight(.semibold)).monospacedDigit()
                     }
                     DistanceGauge(value: $model.settings.deskCm, current: host.state.camera ? host.state.distance : nil)
                     HStack(spacing: 6) {
@@ -327,47 +330,59 @@ struct SettingsView: View {
                         Text(distanceLine.text).font(.caption).foregroundStyle(.secondary)
                     }
                     Rule()
-                    SettingRow("Попереджати, коли близько", "Спокійна підказка, якщо ви надто близько до екрана") {
+                    SettingRow(tr("Попереджати, коли близько"), tr("Спокійна підказка, якщо ви надто близько до екрана")) {
                         Toggle("", isOn: $model.settings.closeWarn).labelsHidden().toggleStyle(.switch)
                     }
                     if model.settings.closeWarn {
-                        SettingRow("Ближче за", "Через 10 с поспіль, не частіше за раз на 5 хв") {
-                            StepperPill(value: $model.settings.closeCm, range: 25...80, step: 5, unit: "см")
+                        SettingRow(tr("Ближче за"), tr("Через 10 с поспіль, не частіше за раз на 5 хв")) {
+                            StepperPill(value: $model.settings.closeCm, range: 25...80, step: 5, unit: tr("см"))
                         }
                         calibrationRow
                     }
                     Rule()
-                    Button { actions.showCamera() } label: { Label("Що бачить камера", systemImage: "eye") }
+                    Button { actions.showCamera() } label: { Label(tr("Що бачить камера"), systemImage: "eye") }
                         .buttonStyle(TileButtonStyle())
                     Rule()
-                    SettingRow("Мовчати під час дзвінків", "Якщо мікрофон зайнятий, нагадування чекає") {
+                    SettingRow(tr("Мовчати під час дзвінків"), tr("Якщо мікрофон зайнятий, нагадування чекає")) {
                         Toggle("", isOn: $model.settings.detectCalls).labelsHidden().toggleStyle(.switch)
                     }
                     Rule()
-                    SettingRow("Тиша після дзвінка", "Ще стільки не турбувати після розмови") {
-                        StepperPill(value: $model.settings.afterCall, range: 0...15, step: 1, unit: "хв", zeroText: "вимк.")
+                    SettingRow(tr("Тиша після дзвінка"), tr("Ще стільки не турбувати після розмови")) {
+                        StepperPill(value: $model.settings.afterCall, range: 0...15, step: 1, unit: tr("хв"), zeroText: tr("вимк."))
                     }
                 }
-                SettingsGroup("Програма", icon: "gearshape") {
-                    SettingRow("Підсумок дня", "Увечері сповіщення з оцінкою й порадою") {
+                SettingsGroup(tr("Програма"), icon: "gearshape") {
+                    SettingRow("Language / Мова", tr("Застосується після перезапуску застосунку")) {  // l10n-skip: shown in both languages on purpose
+                        Picker("", selection: $model.settings.language) {
+                            ForEach(L10n.supported, id: \.code) { Text($0.name).tag($0.code) }
+                        }
+                        .labelsHidden().pickerStyle(.menu).fixedSize()
+                    }
+                    if model.settings.language != L10n.language {
+                        SettingRow(tr("Потрібен перезапуск"), tr("Щоб змінити мову, застосунок перезапуститься")) {
+                            Button(tr("Перезапустити")) { actions.relaunch() }
+                        }
+                    }
+                    Rule()
+                    SettingRow(tr("Підсумок дня"), tr("Увечері сповіщення з оцінкою й порадою")) {
                         Toggle("", isOn: $model.settings.summaryOn).labelsHidden().toggleStyle(.switch)
                     }
                     if model.settings.summaryOn {
-                        SettingRow("О котрій годині", "Якщо застосунок тоді працює") {
+                        SettingRow(tr("О котрій годині"), tr("Якщо застосунок тоді працює")) {
                             StepperPill(value: $model.settings.summaryHour, range: 12...23, step: 1, unit: ":00", tight: true)
                         }
                     }
                     Rule()
-                    SettingRow("Запускати під час входу", "Значок з’являтиметься в рядку меню сам") {
+                    SettingRow(tr("Запускати під час входу"), tr("Значок з’являтиметься в рядку меню сам")) {
                         Toggle("", isOn: Binding(get: { model.loginEnabled }, set: { _ in actions.toggleLogin() }))
                             .labelsHidden().toggleStyle(.switch)
                     }
                 }
                 HStack(spacing: 18) {
-                    Button { actions.openLog() } label: { Label("Журнал", systemImage: "doc.text") }
-                    Button { model.settings = Settings() } label: { Label("Типові значення", systemImage: "arrow.counterclockwise") }
+                    Button { actions.openLog() } label: { Label(tr("Журнал"), systemImage: "doc.text") }
+                    Button { var defaults = Settings(); defaults.language = model.settings.language; model.settings = defaults } label: { Label(tr("Типові значення"), systemImage: "arrow.counterclockwise") }
                     Spacer()
-                    Text("Зміни діють одразу").foregroundStyle(.secondary)
+                    Text(tr("Зміни діють одразу")).foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
                 .font(.caption)
@@ -391,7 +406,7 @@ final class SettingsWindow {
         window?.close()
         let controller = NSHostingController(rootView: SettingsView(model: model, host: host, actions: actions))
         let window = NSWindow(contentViewController: controller)
-        window.title = "Налаштування"
+        window.title = tr("Налаштування")
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         // Весь список ~890 пт; на низком экране окно ниже, и список прокручивается.
@@ -417,7 +432,7 @@ func snapshotSettings(to path: String) -> Never {
     state.distance = 78
     host.state = state
     controller.show(model: SettingsModel(settings: Settings(), loginEnabled: true, onChange: { _ in }), host: host,
-                    actions: SettingsActions(toggleLogin: {}, openLog: {}, calibrate: {}, showCamera: {}, preview: {}), height: 1060)
+                    actions: SettingsActions(toggleLogin: {}, openLog: {}, calibrate: {}, showCamera: {}, preview: {}, relaunch: {}), height: 1060)
     RunLoop.current.run(until: Date().addingTimeInterval(0.8))  // дать SwiftUI дорисоваться
     guard let window = controller.window, let view = window.contentView else { exit(1) }
     print("окно настроек: \(Int(window.frame.width))x\(Int(window.frame.height)) pt, содержимое \(Int(view.bounds.width))x\(Int(view.bounds.height))")

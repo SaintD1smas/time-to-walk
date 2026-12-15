@@ -24,15 +24,15 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private var outsideClickMonitor: Any?
     private var settings = Settings.load()
 
-    private let header = NSMenuItem(title: "Запускаю…", action: nil, keyEquivalent: "")
+    private let header = NSMenuItem(title: tr("Запускаю…"), action: nil, keyEquivalent: "")
     private let detail = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let pauseItem = NSMenuItem(title: "Продовжити", action: #selector(togglePause), keyEquivalent: "")  // видно, только если пауза уже идёт
-    private let settingsItem = NSMenuItem(title: "Налаштування…", action: #selector(openSettings), keyEquivalent: ",")
-    private let statsItem = NSMenuItem(title: "Статистика за день…", action: #selector(openStats), keyEquivalent: "")
-    private let loginItem = NSMenuItem(title: "Запускати під час входу", action: #selector(toggleLogin), keyEquivalent: "")
-    private let cameraItem = NSMenuItem(title: "Дозволити камеру…", action: #selector(openCameraSettings), keyEquivalent: "")
-    private let logItem = NSMenuItem(title: "Показати журнал", action: #selector(openLog), keyEquivalent: "")
-    private let quitItem = NSMenuItem(title: "Вийти", action: #selector(quit), keyEquivalent: "q")
+    private let pauseItem = NSMenuItem(title: tr("Продовжити"), action: #selector(togglePause), keyEquivalent: "")  // видно, только если пауза уже идёт
+    private let settingsItem = NSMenuItem(title: tr("Налаштування…"), action: #selector(openSettings), keyEquivalent: ",")
+    private let statsItem = NSMenuItem(title: tr("Статистика за день…"), action: #selector(openStats), keyEquivalent: "")
+    private let loginItem = NSMenuItem(title: tr("Запускати під час входу"), action: #selector(toggleLogin), keyEquivalent: "")
+    private let cameraItem = NSMenuItem(title: tr("Дозволити камеру…"), action: #selector(openCameraSettings), keyEquivalent: "")
+    private let logItem = NSMenuItem(title: tr("Показати журнал"), action: #selector(openLog), keyEquivalent: "")
+    private let quitItem = NSMenuItem(title: tr("Вийти"), action: #selector(quit), keyEquivalent: "q")
 
     private var paused = false
     private var lastError = ""
@@ -67,7 +67,7 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         engine.onState = { [weak self] in self?.render($0) }
         engine.onFrame = { [weak self] in self?.cameraModel.ingest($0); self?.cameraFrames += 1 }
         cameraWindow.onClose = { [weak self] in self?.engine.send("camview off") }
-        engine.onEvent = { [weak self] text in if text.hasPrefix("Зупинено") { self?.lastError = text } }
+        engine.onStopped = { [weak self] text in self?.lastError = text }
         engine.onExit = { [weak self] code, requested in self?.engineExited(code: code, requested: requested) }
         watchScreenAndSleep()
         requestCameraThenStart()
@@ -82,8 +82,8 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         case .authorized:
             startEngine()
         case .notDetermined:
-            header.title = "Чекаю на дозвіл камери…"
-            model.problem = "Чекаю на ваш дозвіл камери. Натисніть «Дозволити» у вікні macOS."
+            header.title = tr("Чекаю на дозвіл камери…")
+            model.problem = tr("Чекаю на ваш дозвіл камери. Натисніть «Дозволити» у вікні macOS.")
             AVCaptureDevice.requestAccess(for: .video) { granted in
                 DispatchQueue.main.async { granted ? self.startEngine() : self.cameraDenied() }
             }
@@ -93,10 +93,10 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     private func cameraDenied() {
-        header.title = "Камеру не дозволено"
-        detail.title = "Системні налаштування → Конфіденційність і безпека → Камера → Час пройтись"
+        header.title = tr("Камеру не дозволено")
+        detail.title = tr("Системні налаштування → Конфіденційність і безпека → Камера → \(L10n.appName)")
         cameraItem.isHidden = false
-        model.problem = "Камеру не дозволено. Без неї програма не бачить, чи ви за столом."
+        model.problem = tr("Камеру не дозволено. Без неї програма не бачить, чи ви за столом.")
         model.problemIsCamera = true
         statusItem.button?.image = ringIcon(progress: 0, mode: .problem)
         dump()
@@ -113,22 +113,22 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private func startEngine() {
         cameraItem.isHidden = true
         guard let dir = Paths.projectDir else {
-            return fail("Не знайдено папку проєкту. Запустіть ./notifier/build.sh --install із неї.")
+            return fail(tr("Не знайдено папку проєкту. Запустіть ./notifier/build.sh --install із неї."))
         }
         do {
             try engine.start(arguments: settings.arguments(), projectDir: dir, appPath: Bundle.main.bundlePath)
-            header.title = "Запускаю рушій…"
-            model.problem = "Запускаю рушій…"
+            header.title = tr("Запускаю рушій…")
+            model.problem = tr("Запускаю рушій…")
             model.problemIsCamera = false
         } catch EngineError.missing(let path) {
-            fail("Немає рушія в \(path). Запустіть ./notifier/build.sh --install із папки проєкту.")
+            fail(tr("Немає рушія в \(path). Запустіть ./notifier/build.sh --install із папки проєкту."))
         } catch {
-            fail("Не вдалося запустити рушій: \(error.localizedDescription)")
+            fail(tr("Не вдалося запустити рушій: \(error.localizedDescription)"))
         }
     }
 
     private func fail(_ message: String) {
-        header.title = "Не працює"
+        header.title = tr("Не працює")
         detail.title = message
         model.problem = message
         model.problemIsCamera = false
@@ -140,8 +140,8 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         if requested || quitting { return }
         failures += 1
         let delay = min(60.0, 5.0 * pow(2.0, Double(failures - 1)))
-        header.title = "Рушій зупинився, перезапуск через \(Int(delay)) с"
-        detail.title = lastError.isEmpty ? "Код виходу \(code). Подробиці: «Показати журнал»" : lastError
+        header.title = tr("Рушій зупинився, перезапуск через \(Int(delay)) с")
+        detail.title = lastError.isEmpty ? tr("Код виходу \(code). Подробиці: «Показати журнал»") : lastError
         model.problem = header.title + ". " + detail.title
         model.problemIsCamera = false
         statusItem.button?.title = ""
@@ -164,29 +164,29 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         paused = state.paused
 
         if state.paused {
-            header.title = "Пауза" + (state.pausedUntil.map { " до " + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? "")
+            header.title = tr("Пауза") + (state.pausedUntil.map { tr(" до ") + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? "")
         } else if state.quiet && !state.inCall && state.callLeft != nil {
-            header.title = "Після дзвінка: тиша ще \(clock(Double(state.callLeft ?? 0)))"
+            header.title = tr("Після дзвінка: тиша ще \(clock(Double(state.callLeft ?? 0)))")
         } else if state.quiet {
-            header.title = "Дзвінок: мовчу"
+            header.title = tr("Дзвінок: мовчу")
         } else if state.standing {
-            header.title = "Перерва йде: \(clock(state.progress)) із \(clock(state.breakSeconds))"
+            header.title = tr("Перерва йде: \(clock(state.progress)) із \(clock(state.breakSeconds))")
         } else if state.overdue {
-            header.title = "Час пройтись! Сидите \(clock(state.sitting ?? 0))"
+            header.title = tr("Час пройтись! Сидите \(clock(state.sitting ?? 0))")
         } else if let sitting = state.sitting {
-            header.title = "Сидите \(clock(sitting)) · нагадування за \(clock(state.limit - sitting))"
+            header.title = tr("Сидите \(clock(sitting)) · нагадування за \(clock(state.limit - sitting))")
         } else {
-            header.title = "Вас немає за столом"
+            header.title = tr("Вас немає за столом")
         }
 
         if !state.camera {
-            detail.title = "Камера: пауза"
+            detail.title = tr("Камера: пауза")
         } else if state.seen {
-            detail.title = "● Бачу вас за столом" + (state.distance.map { " · ~\($0) см" } ?? "")
+            detail.title = tr("● Бачу вас за столом") + (state.distance.map { tr(" · ~\($0) см") } ?? "")
         } else if state.typing {
-            detail.title = "● Бачу, що ви працюєте"
+            detail.title = tr("● Бачу, що ви працюєте")
         } else {
-            detail.title = "○ Не бачу вас"
+            detail.title = tr("○ Не бачу вас")
         }
         pauseItem.isHidden = !paused
 
@@ -346,6 +346,7 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let actions = PopoverActions(
             pause: { [weak self] minutes in self?.engine.send("pause \(minutes)") },
             resume: { [weak self] in self?.engine.send("resume") },
+            walk: { [weak self] in self?.engine.send("walk") },
             settings: { [weak self] in self?.popover?.performClose(nil); self?.openSettings() },
             stats: { [weak self] in self?.popover?.performClose(nil); self?.openStats() },
             openCamera: { [weak self] in self?.openCameraSettings() })
@@ -397,7 +398,8 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
                 for delay in [0.6, 7.0] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.settingsWindow.bringForward() }
                 }
-            }))
+            },
+            relaunch: { [weak self] in self?.relaunch() }))
     }
 
     private func settingsChanged(_ updated: Settings) {
@@ -431,7 +433,7 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
         do {
             if service.status == .enabled { try service.unregister() } else { try service.register() }
         } catch {
-            detail.title = "Автозапуск: \(error.localizedDescription)"
+            detail.title = tr("Автозапуск: \(error.localizedDescription)")
         }
     }
 
@@ -443,6 +445,15 @@ final class Host: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
     @objc private func openLog() {
         NSWorkspace.shared.open(Paths.engineLog)
+    }
+
+    /// Applies a changed language: starts a fresh copy of the app a few seconds after this one has stopped its engine and exited.
+    private func relaunch() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "sleep 5; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? task.run()
+        quit()
     }
 
     @objc private func quit() {

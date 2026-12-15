@@ -15,7 +15,7 @@ func clockText(_ seconds: Double) -> String {
 /// «52 хв», «4 год 10 хв».
 func spanText(_ seconds: Double) -> String {
     let minutes = Int(seconds) / 60
-    return minutes >= 60 ? "\(minutes / 60) год \(minutes % 60) хв" : "\(minutes) хв"
+    return minutes >= 60 ? tr("\(minutes / 60) год \(minutes % 60) хв") : tr("\(minutes) хв")
 }
 
 enum Palette {
@@ -42,7 +42,9 @@ struct EngineState {
     var inCall = false          // микрофон занят сейчас; если quiet и не inCall, идёт тишина после звонка
     var callLeft: Int?          // сколько секунд тишины после звонка осталось
     var paused = false
+    var walking = false
     var idea: String?
+    var ideaText: String?  // the same idea without the "Idea: " prefix
     var pausedUntil: Date?
     var distance: Int?
     var breaks = 0
@@ -75,7 +77,9 @@ struct EngineState {
         inCall = (s["in_call"] as? Bool) ?? false
         callLeft = (s["call_left_s"] as? Double).map { Int($0) }
         paused = (s["paused"] as? Bool) ?? false
+        walking = (s["walking"] as? Bool) ?? false
         idea = s["idea"] as? String
+        ideaText = (s["idea_text"] as? String) ?? idea.map { $0.components(separatedBy: ": ").dropFirst().joined(separator: ": ") }
         pausedUntil = (s["paused_until"] as? Double).map { Date(timeIntervalSince1970: $0) }
         distance = (s["distance_cm"] as? Double).map { Int($0) }
         breaks = Int((s["breaks"] as? Double) ?? 0)
@@ -213,6 +217,7 @@ final class HostModel: ObservableObject {
 struct PopoverActions {
     var pause: (Int) -> Void = { _ in }  // минуты
     var resume: () -> Void
+    var walk: () -> Void
     var settings: () -> Void
     var stats: () -> Void
     var openCamera: () -> Void
@@ -302,7 +307,7 @@ struct TileButtonStyle: ButtonStyle {
 struct RingDisplay {
     var symbol = "figure.seated.side"
     var big = "—"
-    var caption = "вас немає за столом"
+    var caption = tr("вас немає за столом")
     var fraction = 0.0
     var color = Palette.grey
 
@@ -311,43 +316,43 @@ struct RingDisplay {
         let ratio = min(1, sitting / max(s.limit, 1))
         if s.suspended {
             symbol = "moon.zzz"
-            big = "Сон"
-            caption = "камеру закрито, поки екран вимкнений"
+            big = tr("Сон")
+            caption = tr("камеру закрито, поки екран вимкнений")
             fraction = ratio
         } else if s.paused {
             symbol = "pause.fill"
-            big = "Пауза"
-            caption = s.pausedUntil.map { "до " + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? ""
+            big = tr("Пауза")
+            caption = s.pausedUntil.map { tr("до ") + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? ""
             fraction = ratio
         } else if s.quiet && !s.inCall && s.callLeft != nil {
             symbol = "bell.slash.fill"
-            big = "Після дзвінка"
-            caption = "ще \(clockText(Double(s.callLeft ?? 0))) тиші, потім нагадаю"
+            big = tr("Після дзвінка")
+            caption = tr("ще \(clockText(Double(s.callLeft ?? 0))) тиші, потім нагадаю")
             fraction = ratio
             color = Palette.violet
         } else if s.quiet {
             symbol = "phone.fill"
-            big = "Дзвінок"
-            caption = "мовчу, час іде в сидіння"
+            big = tr("Дзвінок")
+            caption = tr("мовчу, час іде в сидіння")
             fraction = ratio
             color = Palette.violet
         } else if s.standing {
             symbol = "figure.walk"
             big = clockText(s.progress)
-            caption = "до зарахування ще \(clockText(max(0, s.breakSeconds - s.progress)))"
-            if !s.overdue { caption += "\nсидіння на паузі \(clockText(sitting))" }
+            caption = tr("до зарахування ще \(clockText(max(0, s.breakSeconds - s.progress)))")
+            if !s.overdue { caption += tr("\nсидіння на паузі \(clockText(sitting))") }
             fraction = min(1, s.progress / max(s.breakSeconds, 1))
             color = Palette.green
         } else if s.overdue {
             symbol = "figure.walk"
             big = clockText(sitting)
-            caption = "час пройтись!"
+            caption = tr("час пройтись!")
             fraction = 1
             color = Palette.orange
         } else if s.sitting != nil {
             big = clockText(sitting)
-            caption = "до нагадування \(clockText(max(0, s.limit - sitting)))"
-            if s.progress >= s.minAway { caption += "\nвідпочинок \(clockText(s.progress)) із \(clockText(s.breakSeconds))" }
+            caption = tr("до нагадування \(clockText(max(0, s.limit - sitting)))")
+            if s.progress >= s.minAway { caption += tr("\nвідпочинок \(clockText(s.progress)) із \(clockText(s.breakSeconds))") }
             fraction = ratio
             color = Palette.blue
         }
@@ -398,11 +403,11 @@ struct StatusPill: View {
     }
 
     private var text: String {
-        if !state.camera { return "Камера: пауза" }
-        if state.standing && !state.seen { return "Вас немає за столом" }
-        if state.seen { return "Бачу вас за столом" + (state.distance.map { " · \($0) см" } ?? "") }
-        if state.typing { return "Бачу, що ви працюєте" }
-        return "Не бачу вас"
+        if !state.camera { return tr("Камера: пауза") }
+        if state.standing && !state.seen { return tr("Вас немає за столом") }
+        if state.seen { return tr("Бачу вас за столом") + (state.distance.map { tr(" · \($0) см") } ?? "") }
+        if state.typing { return tr("Бачу, що ви працюєте") }
+        return tr("Не бачу вас")
     }
 
     var body: some View {
@@ -419,14 +424,25 @@ struct StatusPill: View {
 /// Когда пора пройтись: идея, что сделать.
 struct NowTile: View {
     let state: EngineState
+    let walk: () -> Void
 
     var body: some View {
         Tile {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "lightbulb.fill").foregroundStyle(Palette.orange).font(.callout)
-                Text((state.idea ?? "Ідея: пройдіться до кухні й назад.").replacingOccurrences(of: "Ідея: ", with: "").capitalizedFirst)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "lightbulb.fill").foregroundStyle(Palette.orange).font(.callout)
+                    Text((state.ideaText ?? tr("пройдіться до кухні й назад.")).capitalizedFirst)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if state.walking {
+                    Label(tr("Прогулянка почалась: відлучки від 5 с зараховуються"), systemImage: "checkmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.green)
+                } else {
+                    Button { walk() } label: { Label(tr("Іду гуляти"), systemImage: "figure.walk") }
+                        .buttonStyle(TileButtonStyle(prominent: true))
+                }
             }
         }
     }
@@ -473,7 +489,7 @@ struct PauseTile: View {
         actions.pause(minutes)
     }
 
-    private var customText: String { minutes >= 60 ? "\(minutes / 60) год \(minutes % 60) хв" : "\(minutes) хв" }
+    private var customText: String { minutes >= 60 ? tr("\(minutes / 60) год \(minutes % 60) хв") : tr("\(minutes) хв") }
 
     /// Заголовок раскрытой плитки: вся строка кнопка, нажатие сворачивает (как «Пауза» в свёрнутом виде), попадать в крестик не нужно.
     private func header(_ title: String) -> some View {
@@ -492,14 +508,14 @@ struct PauseTile: View {
     var body: some View {
         Tile {
             if paused {
-                Button { actions.resume() } label: { Label("Продовжити", systemImage: "play.fill") }
+                Button { actions.resume() } label: { Label(tr("Продовжити"), systemImage: "play.fill") }
                     .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
             } else {
                 switch mode {
                 case .closed:
                     Button { mode = .options } label: {
                         HStack {
-                            Label("Пауза", systemImage: "pause.fill").font(.callout.weight(.medium))
+                            Label(tr("Пауза"), systemImage: "pause.fill").font(.callout.weight(.medium))
                             Spacer()
                             Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
                         }
@@ -508,22 +524,22 @@ struct PauseTile: View {
                     .buttonStyle(.plain)
                 case .options:
                     VStack(spacing: 10) {
-                        header("Поставити на паузу на…")
+                        header(tr("Поставити на паузу на…"))
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                            Button("5 хв") { start(5) }
-                            Button("15 хв") { start(15) }
-                            Button("30 хв") { start(30) }
-                            Button("1 год") { start(60) }
-                            Button("2 год") { start(120) }
-                            Button("Свій час") { mode = .custom }
+                            Button(tr("5 хв")) { start(5) }
+                            Button(tr("15 хв")) { start(15) }
+                            Button(tr("30 хв")) { start(30) }
+                            Button(tr("1 год")) { start(60) }
+                            Button(tr("2 год")) { start(120) }
+                            Button(tr("Свій час")) { mode = .custom }
                         }
                         .buttonStyle(ChipStyle())
-                        Button { start(minutesToMidnight) } label: { Label("До кінця дня", systemImage: "moon.stars") }
+                        Button { start(minutesToMidnight) } label: { Label(tr("До кінця дня"), systemImage: "moon.stars") }
                             .buttonStyle(ChipStyle(tint: Palette.violet))
                     }
                 case .custom:
                     VStack(spacing: 12) {
-                        header("Своя пауза")
+                        header(tr("Своя пауза"))
                         HStack(spacing: 12) {
                             Button { minutes = max(1, minutes - (minutes > 60 ? 15 : 5)) } label: { Image(systemName: "minus") }
                                 .buttonStyle(ChipStyle()).frame(width: 44)
@@ -533,7 +549,7 @@ struct PauseTile: View {
                             Button { minutes = min(720, minutes + (minutes >= 60 ? 15 : 5)) } label: { Image(systemName: "plus") }
                                 .buttonStyle(ChipStyle()).frame(width: 44)
                         }
-                        Button("Почати паузу") { start(minutes) }
+                        Button(tr("Почати паузу")) { start(minutes) }
                             .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
                     }
                 }
@@ -573,11 +589,11 @@ struct DayChart: View {
 
     private static func name(_ code: UInt8) -> String {
         switch code {
-        case 1: return "Сиділи"
-        case 2: return "Перерва, не за столом"
-        case 3: return "Дзвінок"
-        case 5: return "Сиділи понад ліміт"
-        default: return "Пауза"
+        case 1: return tr("Сиділи")
+        case 2: return tr("Перерва, не за столом")
+        case 3: return tr("Дзвінок")
+        case 5: return tr("Сиділи понад ліміт")
+        default: return tr("Пауза")
         }
     }
 
@@ -605,15 +621,15 @@ struct DayChart: View {
         Tile {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Label("День", systemImage: "chart.bar.xaxis").font(.footnote).foregroundStyle(.secondary)
+                    Label(tr("День"), systemImage: "chart.bar.xaxis").font(.footnote).foregroundStyle(.secondary)
                     Spacer()
                     if let onDetails = onDetails {
                         Button(action: onDetails) {
-                            HStack(spacing: 2) { Text("Докладніше"); Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)) }
+                            HStack(spacing: 2) { Text(tr("Докладніше")); Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)) }
                                 .font(.caption2).foregroundStyle(.tertiary)
                         }
                         .buttonStyle(.plain)
-                        .help("Статистика за день")
+                        .help(tr("Статистика за день"))
                     }
                 }
                 Canvas { context, size in
@@ -665,14 +681,14 @@ struct DayChart: View {
                     Spacer()
                     Text(label((range.lo + range.hi) / 2))
                     Spacer()
-                    Text("зараз")
+                    Text(tr("зараз"))
                 }
                 .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
                 HStack(spacing: 10) {
-                    legend(Palette.blue, "сидіння")
-                    legend(Palette.green, "перерва")
-                    legend(Palette.violet, "дзвінок")
-                    if timeline.contains(5) { legend(Palette.orange, "понад ліміт") }
+                    legend(Palette.blue, tr("сидіння"))
+                    legend(Palette.green, tr("перерва"))
+                    legend(Palette.violet, tr("дзвінок"))
+                    if timeline.contains(5) { legend(Palette.orange, tr("понад ліміт")) }
                 }
             }
         }
@@ -708,9 +724,9 @@ struct StatsTiles: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            StatTile(icon: "figure.walk", title: "Перерви", value: "\(stats.breaks)", caption: goal > 0 ? (Double(stats.breaks) >= goal ? "мета ✓" : "мета: \(Int(goal))") : "зараховано")
-            StatTile(icon: "clock", title: "Сидіння", value: spanText(stats.sitting), caption: "за сьогодні")
-            StatTile(icon: "timer", title: "Рекорд", value: spanText(Double(DaySummary(stats).longestMin * 60)), caption: "без перерви")
+            StatTile(icon: "figure.walk", title: tr("Перерви"), value: "\(stats.breaks)", caption: goal > 0 ? (Double(stats.breaks) >= goal ? tr("мета ✓") : tr("мета: \(Int(goal))")) : tr("зараховано"))
+            StatTile(icon: "clock", title: tr("Сидіння"), value: spanText(stats.sitting), caption: tr("за сьогодні"))
+            StatTile(icon: "timer", title: tr("Рекорд"), value: spanText(Double(DaySummary(stats).longestMin * 60)), caption: tr("без перерви"))
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -727,7 +743,7 @@ struct ProblemView: View {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 30)).foregroundStyle(Palette.orange)
                 Text(text).font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 if showCamera {
-                    Button { openCamera() } label: { Label("Відкрити налаштування камери", systemImage: "camera") }
+                    Button { openCamera() } label: { Label(tr("Відкрити налаштування камери"), systemImage: "camera") }
                         .buttonStyle(TileButtonStyle(prominent: true, tint: Palette.blue))
                 }
             }
@@ -744,20 +760,20 @@ struct PopoverView: View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 24, height: 24)
-                Text("Час пройтись").font(.headline)
+                Text(tr("Час пройтись")).font(.headline)
                 Spacer()
                 Button { actions.settings() } label: {
                     Image(systemName: "gearshape").imageScale(.large).foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Налаштування")
+                .help(tr("Налаштування"))
             }
             if let problem = model.problem {
                 ProblemView(text: problem, showCamera: model.problemIsCamera, openCamera: actions.openCamera)
             } else {
                 RingView(display: RingDisplay(model.state))
                 StatusPill(state: model.state)
-                if model.state.overdue && model.state.away == nil { NowTile(state: model.state) }
+                if model.state.overdue && model.state.away == nil { NowTile(state: model.state, walk: actions.walk) }
                 PauseTile(actions: actions, paused: model.state.paused)
             }
             DayChart(timeline: model.stats.timeline, onDetails: actions.stats)
@@ -774,7 +790,7 @@ func snapshotPopover(to base: String) -> Never {
     DayChart.nowOverride = 14 * 60 + 31
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let actions = PopoverActions(resume: {}, settings: {}, stats: {}, openCamera: {})
+    let actions = PopoverActions(resume: {}, walk: {}, settings: {}, stats: {}, openCamera: {})
 
     func state(_ patch: (inout EngineState) -> Void) -> EngineState {
         var s = EngineState()
@@ -792,7 +808,7 @@ func snapshotPopover(to base: String) -> Never {
 
     let cases: [(String, EngineState, String?)] = [
         ("sitting", state { $0.sitting = 1932; $0.seen = true; $0.distance = 78 }, nil),
-        ("overdue", state { $0.sitting = 2810; $0.overdue = true; $0.seen = true; $0.distance = 80; $0.idea = "Ідея: випийте склянку води." }, nil),
+        ("overdue", state { $0.sitting = 2810; $0.overdue = true; $0.seen = true; $0.distance = 80; $0.ideaText = tr("випийте склянку води.") }, nil),
         ("walk", state { $0.sitting = 2900; $0.overdue = true; $0.away = 95; $0.progress = 95 }, nil),
         ("workstand", state { $0.sitting = 1200; $0.away = 95; $0.progress = 95; $0.camera = true }, nil),
         ("credit", state { $0.sitting = 1500; $0.progress = 190; $0.seen = true; $0.distance = 80 }, nil),
@@ -801,7 +817,7 @@ func snapshotPopover(to base: String) -> Never {
         ("pause_options", state { $0.sitting = 1932; $0.seen = true; $0.distance = 78 }, nil),
         ("pause_custom", state { $0.sitting = 1932; $0.seen = true; $0.distance = 78 }, nil),
         ("paused", state { $0.sitting = 600; $0.paused = true; $0.pausedUntil = Date().addingTimeInterval(3000); $0.typing = true }, nil),
-        ("problem", EngineState(), "Камеру не дозволено. Без неї програма не бачить, чи ви за столом."),
+        ("problem", EngineState(), tr("Камеру не дозволено. Без неї програма не бачить, чи ви за столом.")),
     ]
     for (name, engineState, problem) in cases {
         let model = HostModel()

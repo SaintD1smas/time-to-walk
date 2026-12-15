@@ -1,0 +1,3 @@
+CFBundleName = "Time to Walk";
+CFBundleDisplayName = "Time to Walk";
+NSCameraUsageDescription = "The camera is needed to see whether you are sitting at the desk. Frames are never saved or sent anywhere.";
