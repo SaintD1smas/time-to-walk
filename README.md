@@ -15,9 +15,10 @@ puts an orange card in the corner of the screen: above your windows, impossible 
 program sees you at the desk, turns green the moment it decides you got up, grows a little if you ignore it and
 disappears by itself once the break is counted (a sound plays at every reminder). Stays silent during calls.
 
-**Language.** English by default; Ukrainian is built in. Switch it in *Settings → App → Language* (the app restarts to
-apply it), or run the engine with `--lang uk` / `PORA_LANG=uk`. The screenshots below show the Ukrainian interface
-for now; English ones are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+**Languages: English and Ukrainian.** English is the default; switch to Ukrainian (or back) in
+*Settings → App → Language / Мова* (the app restarts to apply it), or run the engine with `--lang uk` / `PORA_LANG=uk`.
+The screenshots below are in English; the same set in Ukrainian is in [README.uk.md](README.uk.md). More languages are
+welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 Author: [SaintD1smas](https://github.com/SaintD1smas). Licensed under the [MIT License](LICENSE).
 
@@ -32,27 +33,27 @@ only a gentle reminder.
 
 ## Screenshots
 
-Sample data, not a real day. The camera picture is a drawn placeholder: real frames are never saved.
+Sample data, not a real day (English interface). The camera picture is a drawn placeholder: real frames are never saved.
 
 | Menu bar popover | Time to walk | Break in progress |
 |---|---|---|
-| <img src="docs/screenshots/popover.png" width="260"> | <img src="docs/screenshots/popover-overdue.png" width="260"> | <img src="docs/screenshots/popover-break.png" width="260"> |
+| <img src="docs/screenshots/en/popover.png" width="260"> | <img src="docs/screenshots/en/popover-overdue.png" width="260"> | <img src="docs/screenshots/en/popover-break.png" width="260"> |
 
 The card in the screen corner: stand-up reminder, break in progress, too close to the screen.
 
-![Cards](docs/screenshots/cards.png)
+![Cards](docs/screenshots/en/cards.png)
 
 Menu bar icon states: sitting, almost at the limit, break, time to walk, call, pause, away, problem.
 
-![Menu bar icon](docs/screenshots/menubar-icon.png)
+![Menu bar icon](docs/screenshots/en/menubar-icon.png)
 
 | Statistics: day | Statistics: week |
 |---|---|
-| <img src="docs/screenshots/stats-day.png" width="400"> | <img src="docs/screenshots/stats-week.png" width="400"> |
+| <img src="docs/screenshots/en/stats-day.png" width="400"> | <img src="docs/screenshots/en/stats-week.png" width="400"> |
 
 | Settings | What the camera sees |
 |---|---|
-| <img src="docs/screenshots/settings.png" width="400"> | <img src="docs/screenshots/camera.png" width="400"> |
+| <img src="docs/screenshots/en/settings.png" width="400"> | <img src="docs/screenshots/en/camera.png" width="400"> |
 
 ## Status
 

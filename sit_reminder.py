@@ -191,6 +191,15 @@ def _far_range_monitor(module):
             self.seen_now = False  # на последней проверке за столом было лицо (без сглаживания, поэтому реагирует за ~3 с)
             self._detector = None
 
+        def _motion_score(self, frame):
+            """Исходный замер движения падает, если камера сменила разрешение или пропорции (iPhone вместо веб-камеры,
+            другое окно камеры): прошлый кадр другой высоты не вычесть. Тогда начинаем сравнение заново."""
+            try:
+                return super()._motion_score(frame)
+            except ValueError:
+                self._prev_motion_frame = None
+                return super()._motion_score(frame)
+
         def _detect_face(self, detector, frame):
             if self._detector is None:  # создаётся в потоке камеры: объекты MediaPipe нельзя делить между потоками
                 self._detector = module.mp.solutions.face_detection.FaceDetection(
@@ -648,7 +657,7 @@ def _read_uint32(lib, obj, selector):
     return value.value if status == 0 else None
 
 
-MIC_IGNORED_APPS = ("Handy", "DualAudioSender")  # диктовка и свои передатчики звука: микрофон занят постоянно, но это не звонок (добавлять: --ignore-mic-app)
+MIC_IGNORED_APPS = ("Handy",)  # диктовка: микрофон занят постоянно, но это не звонок (добавлять: --ignore-mic-app или "ignoreMicApps" в settings.json)
 
 
 def _device_in_use():
